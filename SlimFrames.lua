@@ -7,7 +7,7 @@ local FONT = STANDARD_TEXT_FONT
 
 local HP_H, PP_H = 24, 5
 
-local defaults = { scale = 1, width = 220, classColor = true, classIcon = false, mirror = false }
+local defaults = { scale = 1, width = 220, classColor = true, classIcon = false, mirror = false, threat = true }
 
 local DB
 local frames = {}
@@ -19,6 +19,7 @@ local pendingApply = false
 local TEST = {
     player       = { hp = 0.85, pp = 0.70, cast = 0.8 },
     target       = { name = "Trainingsattrappe", hp = 0.62, pp = 0.40, reaction = 2, cast = 0.6,
+                     threat = 72, threatStatus = 1,
                      dots = { { "Interface\\Icons\\Ability_Hunter_Quickshot", 0.70 },     -- Schlangenbiss
                               { "Interface\\Icons\\Ability_Hunter_SniperShot", 0.35 } } }, -- Mal des Jaegers
     targettarget = { name = "Heiler", class = "PRIEST", hp = 0.93, pp = 0.80 },
@@ -250,6 +251,46 @@ local function UpdatePower(f)
     pcall(SetPowerRaw, f, f.unit)
 end
 
+------------------------------------------------------------------------
+-- Bedrohung: meine skalierte Bedrohung am Ziel (100 % = ich habe Aggro).
+-- Normale Gegner liefern Zahlen, Bosse secret values: die werden nie verglichen,
+-- sondern direkt an die StatusBar gereicht (SetValue nimmt secret values).
+------------------------------------------------------------------------
+local THREAT_H = 5
+local THREAT_COLORS = {
+    [0] = { 0.35, 0.35, 0.35 }, -- auf der Liste, unter dem Tank
+    [1] = { 0.85, 0.70, 0.15 }, -- mehr als der Tank, aber keine Aggro
+    [2] = { 0.95, 0.45, 0.10 }, -- Aggro, aber jemand anders liegt drueber
+    [3] = { 0.80, 0.15, 0.15 }, -- sichere Aggro
+}
+
+local function PaintThreat(t, value, status)
+    t:SetValue(value)
+    local c = (type(status) == "number" and THREAT_COLORS[status]) or THREAT_COLORS[0]
+    t:SetStatusBarColor(c[1], c[2], c[3])
+    t:Show()
+end
+
+local function UpdateThreatRaw(f)
+    local t = f.threat
+    local _, status, scaled = UnitDetailedThreatSituation("player", "target")
+    if issecretvalue and issecretvalue(status) then status = nil end
+    if issecretvalue and issecretvalue(scaled) then
+        -- secret (Boss): nicht vergleichen, nur weiterreichen
+        PaintThreat(t, scaled, status)
+        return
+    end
+    if type(scaled) ~= "number" or scaled <= 0 then t:Hide() return end
+    PaintThreat(t, scaled, status)
+end
+
+local function UpdateThreat(f)
+    local t = f.threat
+    if not t then return end
+    if not DB.threat or not UnitExists("target") then t:Hide() return end
+    if not pcall(UpdateThreatRaw, f) then t:Hide() end
+end
+
 local SetClassIcon, UnitClassToken -- weiter unten definiert
 
 -- Farben + Klassen-Icon: aendert sich nur bei Zielwechsel, Fraktion, Ressourcenart
@@ -311,6 +352,13 @@ local function UpdateTest(f)
     f.hp:SetMinMaxValues(0, 1); f.hp:SetValue(d.hp)
     f.hp:SetStatusBarColor(TestHealthColor(f.unit, d))
     SetClassIcon(f, f.unit == "player" and UnitClassToken("player") or d.class)
+    if f.threat then
+        if DB.threat and d.threat then
+            PaintThreat(f.threat, d.threat, d.threatStatus)
+        else
+            f.threat:Hide()
+        end
+    end
     f.pp:SetMinMaxValues(0, 1); f.pp:SetValue(d.pp)
     local pc = d.power and PowerBarColor and PowerBarColor[d.power]
     if f.unit == "player" then
@@ -564,6 +612,7 @@ local function ApplyMirror(f)
     if f.cast then f.cast:SetReverseFill(m) end
     f.hpText:ClearAllPoints()
     if m then f.hpText:SetPoint("LEFT", 4, 0) else f.hpText:SetPoint("RIGHT", -4, 0) end
+    if f.threat then f.threat:SetReverseFill(m) end
     f.classIcon:ClearAllPoints()
     if m then
         f.classIcon:SetPoint("LEFT", f, "RIGHT", 2, 0)
@@ -610,6 +659,7 @@ local function Update(f, event)
         f.pp:SetMinMaxValues(0, 1); f.pp:SetValue(0)
         if f.cast then f.cast:Hide() end
         f.classIcon:Hide()
+        if f.threat then f.threat:Hide() end
         if f.dots then for _, bar in ipairs(f.dots) do bar:Hide() end end
         return
     end
@@ -618,6 +668,7 @@ local function Update(f, event)
     UpdatePower(f)
     UpdateIdentity(f)
     UpdateCast(f)
+    UpdateThreat(f)
     -- echte DoTs zeichnet der AuraContainer; Testbalken weg
     if f.dots then for _, bar in ipairs(f.dots) do bar:Hide() end end
     if f.dotContainer then RefreshNativeDots(f) end
@@ -629,6 +680,7 @@ local EVENT_PART = {
     UNIT_POWER_UPDATE = "power", UNIT_MAXPOWER = "power",
     UNIT_DISPLAYPOWER = "display", UNIT_FACTION = "identity",
     UNIT_AURA = "aura",
+    UNIT_THREAT_LIST_UPDATE = "threat", UNIT_THREAT_SITUATION_UPDATE = "threat",
 }
 for _, ev in ipairs(CAST_EVENTS) do EVENT_PART[ev] = "cast" end
 
@@ -648,6 +700,8 @@ local function OnUnitEvent(f, event)
         UpdateIdentity(f)
     elseif part == "cast" then
         UpdateCast(f)
+    elseif part == "threat" then
+        UpdateThreat(f)
     elseif part == "aura" then
         -- nur den DoT-Container anstossen, nicht den ganzen Frame neu bauen
         if f.dotContainer then RefreshNativeDots(f) end
@@ -660,7 +714,9 @@ end
 local function ApplyLayout(f)
     local cfg = LAYOUT[f.unit]
     f:SetScale(DB.scale)
-    f:SetSize(DB.width * cfg.w, HP_H + PP_H + 3)
+    -- Target hat oben im Frame zusaetzlich den Bedrohungsstreifen
+    local extra = f.threat and (THREAT_H + 1) or 0
+    f:SetSize(DB.width * cfg.w, HP_H + PP_H + 3 + extra)
     f:ClearAllPoints()
     if cfg.below then
         f:SetPoint("TOPLEFT", frames[cfg.below], "BOTTOMLEFT", 0, -PARTY_GAP)
@@ -781,6 +837,20 @@ local function CreateUnitFrame(unit)
     if unit == "target" then
         f:RegisterEvent("PLAYER_TARGET_CHANGED")
         reg("UNIT_AURA", unit) -- DoT-Balken: CreateDots nach dem ersten Layout (PLAYER_LOGIN)
+        reg("UNIT_THREAT_LIST_UPDATE", unit)
+        reg("UNIT_THREAT_SITUATION_UPDATE", "player")
+        -- Bedrohungsstreifen fest im Frame, oben ueber dem HP-Balken (0-100 %, 100 = Aggro).
+        -- Der Platz bleibt immer reserviert; ohne Bedrohung sieht man nur den Frame-Hintergrund.
+        f.threat = CreateFrame("StatusBar", nil, f)
+        f.threat:SetStatusBarTexture(FLAT)
+        f.threat:SetMinMaxValues(0, 100)
+        f.threat:SetPoint("TOPLEFT", 1, -1)
+        f.threat:SetPoint("TOPRIGHT", -1, -1)
+        f.threat:SetHeight(THREAT_H)
+        f.threat:Hide()
+        f.hp:ClearAllPoints()
+        f.hp:SetPoint("TOPLEFT", f.threat, "BOTTOMLEFT", 0, -1)
+        f.hp:SetPoint("TOPRIGHT", f.threat, "BOTTOMRIGHT", 0, -1)
     end
     if unit == "focus" then f:RegisterEvent("PLAYER_FOCUS_CHANGED") end
     if unit == "targettarget" then
@@ -1052,9 +1122,14 @@ local function SetMirror(v)
     print("|cffffd200SlimFrames:|r DoT-Balken uebernehmen die Spiegelung nach /reload.")
 end
 
+local function SetThreatOption(v)
+    DB.threat = v
+    if frames.target then Update(frames.target) end
+end
+
 local function BuildPanel()
     panel = CreateFrame("Frame", "SlimFramesConfig", UIParent, "BackdropTemplate")
-    panel:SetSize(230, 324)
+    panel:SetSize(230, 348)
     panel:SetPoint("CENTER")
     panel:SetFrameStrata("DIALOG")
     panel:SetMovable(true); panel:EnableMouse(true); panel:SetClampedToScreen(true)
@@ -1089,14 +1164,16 @@ local function BuildPanel()
             function() return DB.classIcon end, SetClassIconOption),
         MakeCheck(panel, "Rechte Frames spiegeln", -130,
             function() return DB.mirror end, SetMirror),
+        MakeCheck(panel, "Bedrohung am Ziel", -154,
+            function() return DB.threat end, SetThreatOption),
     }
-    MakeSlider(panel, "Groesse", -156, 0.6, 1.6, 0.05,
+    MakeSlider(panel, "Groesse", -180, 0.6, 1.6, 0.05,
         function() return DB.scale end,
         function(v) DB.scale = v; ApplyAll() end)
-    MakeSlider(panel, "Breite", -194, 140, 320, 10,
+    MakeSlider(panel, "Breite", -218, 140, 320, 10,
         function() return DB.width end,
         function(v) DB.width = v; ApplyAll() end)
-    MakeFontPicker(panel, -234)
+    MakeFontPicker(panel, -258)
 
     local reset = CreateFrame("Button", nil, panel)
     reset:SetSize(100, 20); reset:SetPoint("BOTTOMLEFT", 14, 10)
@@ -1177,6 +1254,9 @@ function OpenFrameMenu(f)
         menu:CreateCheckbox("Klassen-Icon",
             function() return DB.classIcon end,
             function() SetClassIconOption(not DB.classIcon); Refresh() end)
+        menu:CreateCheckbox("Bedrohung am Ziel",
+            function() return DB.threat end,
+            function() SetThreatOption(not DB.threat); Refresh() end)
         menu:CreateCheckbox("Testmodus",
             function() return testMode end,
             function() SetTestMode(not testMode); Refresh() end)
@@ -1223,6 +1303,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         if pendingApply then ApplyAll() end
         HideBlizzard()
         UpdatePlayerVisibility(frames.player, false)
+        if frames.target and not testMode then UpdateThreat(frames.target) end
     elseif event == "PLAYER_TARGET_CHANGED" then
         UpdatePlayerVisibility(frames.player, InCombatLockdown())
     end
