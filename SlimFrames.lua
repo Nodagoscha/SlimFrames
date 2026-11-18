@@ -7,7 +7,7 @@ local FONT = STANDARD_TEXT_FONT
 
 local HP_H, PP_H = 24, 5
 
-local defaults = { scale = 1, width = 220, classColor = true }
+local defaults = { scale = 1, width = 220, classColor = true, classIcon = false, mirror = false }
 
 local DB
 local frames = {}
@@ -60,9 +60,20 @@ local function FadeTo(f, to, duration)
     fader:Show()
 end
 
+-- Leben unter 100 %? Bei secret values wirft der Vergleich -> pcall -> gilt als "nicht verletzt"
+local function PlayerHurtRaw()
+    if UnitHealth("player") < UnitHealthMax("player") then return true end
+    return false
+end
+
+local function PlayerHurt()
+    local ok, hurt = pcall(PlayerHurtRaw)
+    return ok and hurt
+end
+
 local function UpdatePlayerVisibility(f, inCombat, instant)
     if not f or unlocked or testMode then return end
-    if inCombat or UnitExists("target") then
+    if inCombat or UnitExists("target") or PlayerHurt() then
         FadeTo(f, 1, 0)
     elseif f.hover then
         FadeTo(f, 1, FADE_IN)
@@ -110,34 +121,41 @@ local CAST_EVENTS = {
 }
 
 ------------------------------------------------------------------------
--- Farben (alles in pcall, falls ein Wert "secret" ist)
+-- Farben (in pcall, falls ein Wert "secret" ist). Feste Funktionen statt
+-- pcall(function() ... end): erzeugt keinen Muell pro Aufruf.
 ------------------------------------------------------------------------
-local function HealthColor(u)
-    local r, g, b = 0.2, 0.8, 0.25
-    pcall(function()
-        if DB.classColor and UnitIsPlayer(u) then
-            local _, class = UnitClass(u)
-            local c = class and RAID_CLASS_COLORS[class]
-            if c then r, g, b = c.r, c.g, c.b end
-        else
-            local reaction = UnitReaction("player", u)
-            if reaction then
-                if reaction <= 2 then r, g, b = 0.8, 0.2, 0.2
-                elseif reaction == 4 then r, g, b = 0.95, 0.8, 0.2 end
-            end
+local function HealthColorRaw(u)
+    if DB.classColor and UnitIsPlayer(u) then
+        local _, class = UnitClass(u)
+        local c = class and RAID_CLASS_COLORS[class]
+        if c then return c.r, c.g, c.b end
+    else
+        local reaction = UnitReaction("player", u)
+        if reaction then
+            if reaction <= 2 then return 0.8, 0.2, 0.2 end
+            if reaction == 4 then return 0.95, 0.8, 0.2 end
         end
-    end)
-    return r, g, b
+    end
+    return 0.2, 0.8, 0.25
+end
+
+local function HealthColor(u)
+    local ok, r, g, b = pcall(HealthColorRaw, u)
+    if ok then return r, g, b end
+    return 0.2, 0.8, 0.25
+end
+
+local function PowerColorRaw(u)
+    local t, token = UnitPowerType(u)
+    local c = PowerBarColor and (PowerBarColor[token] or PowerBarColor[t])
+    if c then return c.r, c.g, c.b end
+    return 0.3, 0.4, 0.9
 end
 
 local function PowerColor(u)
-    local r, g, b = 0.3, 0.4, 0.9
-    pcall(function()
-        local t, token = UnitPowerType(u)
-        local c = PowerBarColor and (PowerBarColor[token] or PowerBarColor[t])
-        if c then r, g, b = c.r, c.g, c.b end
-    end)
-    return r, g, b
+    local ok, r, g, b = pcall(PowerColorRaw, u)
+    if ok then return r, g, b end
+    return 0.3, 0.4, 0.9
 end
 
 ------------------------------------------------------------------------
@@ -186,26 +204,96 @@ end
 ------------------------------------------------------------------------
 -- Update
 ------------------------------------------------------------------------
+local function UpdateCastRaw(f, u)
+    local dur, dir
+    if UnitCastingDuration then dur = UnitCastingDuration(u) end
+    if dur then
+        dir = Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.ElapsedTime
+    elseif UnitChannelDuration then
+        dur = UnitChannelDuration(u)
+        dir = Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.RemainingTime
+    end
+    if dur and f.cast.SetTimerDuration then
+        f.cast:SetTimerDuration(dur, Enum.StatusBarInterpolation and Enum.StatusBarInterpolation.Immediate, dir)
+        f.cast:Show()
+    else
+        f.cast:Hide()
+    end
+end
+
 local function UpdateCast(f)
     if not f.cast then return end
+    if not pcall(UpdateCastRaw, f, f.unit) then f.cast:Hide() end
+end
+
+local function SetHealthRaw(f, u)
+    f.hp:SetMinMaxValues(0, UnitHealthMax(u))
+    f.hp:SetValue(UnitHealth(u))
+end
+
+local function SetHpTextRaw(f, u)
+    f.hpText:SetFormattedText("%.0f%%", UnitHealthPercent(u, true, CurveConstants.ScaleTo100))
+end
+
+local function UpdateHealth(f)
     local u = f.unit
-    local ok = pcall(function()
-        local dur, dir
-        if UnitCastingDuration then dur = UnitCastingDuration(u) end
-        if dur then
-            dir = Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.ElapsedTime
-        elseif UnitChannelDuration then
-            dur = UnitChannelDuration(u)
-            dir = Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.RemainingTime
-        end
-        if dur and f.cast.SetTimerDuration then
-            f.cast:SetTimerDuration(dur, Enum.StatusBarInterpolation and Enum.StatusBarInterpolation.Immediate, dir)
-            f.cast:Show()
-        else
-            f.cast:Hide()
-        end
-    end)
-    if not ok then f.cast:Hide() end
+    pcall(SetHealthRaw, f, u)
+    if not pcall(SetHpTextRaw, f, u) then f.hpText:SetText("") end
+end
+
+local function SetPowerRaw(f, u)
+    f.pp:SetMinMaxValues(0, UnitPowerMax(u))
+    f.pp:SetValue(UnitPower(u))
+end
+
+local function UpdatePower(f)
+    pcall(SetPowerRaw, f, f.unit)
+end
+
+local SetClassIcon, UnitClassToken -- weiter unten definiert
+
+-- Farben + Klassen-Icon: aendert sich nur bei Zielwechsel, Fraktion, Ressourcenart
+local function UpdateIdentity(f)
+    local u = f.unit
+    f.hp:SetStatusBarColor(HealthColor(u))
+    f.pp:SetStatusBarColor(PowerColor(u))
+    SetClassIcon(f, UnitClassToken(u))
+end
+
+------------------------------------------------------------------------
+-- Klassen-Icon links vor dem Frame (nur Spieler)
+------------------------------------------------------------------------
+-- quadratische Klassen-Icons (Interface\Icons\ClassIcon_*), Rand per TexCoord abgeschnitten
+local NO_CLASS_ICON = { player = true, target = true }
+
+local CLASS_ICON_NAMES = {
+    WARRIOR = "Warrior", PALADIN = "Paladin", HUNTER = "Hunter", ROGUE = "Rogue",
+    PRIEST = "Priest", SHAMAN = "Shaman", MAGE = "Mage", WARLOCK = "Warlock",
+    DRUID = "Druid", DEATHKNIGHT = "DeathKnight", MONK = "Monk",
+    DEMONHUNTER = "DemonHunter", EVOKER = "Evoker",
+}
+
+local function UnitClassTokenRaw(u)
+    if not UnitIsPlayer(u) then return nil end
+    local _, c = UnitClass(u)
+    if issecretvalue and issecretvalue(c) then return nil end
+    return c
+end
+
+-- Klassen-Token oder nil (NPC, unbekannt oder secret)
+function UnitClassToken(u)
+    local ok, class = pcall(UnitClassTokenRaw, u)
+    return ok and class or nil
+end
+
+function SetClassIcon(f, class)
+    local tex = f.classIcon
+    -- Player- und Target-Frame bekommen nie ein Klassen-Icon
+    local name = not NO_CLASS_ICON[f.unit] and DB.classIcon and class and CLASS_ICON_NAMES[class]
+    if not name then tex:Hide() return end
+    tex:SetTexture("Interface\\Icons\\ClassIcon_" .. name)
+    tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    tex:Show()
 end
 
 local function TestHealthColor(unit, d)
@@ -222,6 +310,7 @@ local function UpdateTest(f)
     local d = TEST[f.unit]
     f.hp:SetMinMaxValues(0, 1); f.hp:SetValue(d.hp)
     f.hp:SetStatusBarColor(TestHealthColor(f.unit, d))
+    SetClassIcon(f, f.unit == "player" and UnitClassToken("player") or d.class)
     f.pp:SetMinMaxValues(0, 1); f.pp:SetValue(d.pp)
     local pc = d.power and PowerBarColor and PowerBarColor[d.power]
     if f.unit == "player" then
@@ -270,22 +359,33 @@ local function DotBarOptions()
     return { interpolation = i and i.Immediate, direction = d and d.RemainingTime }
 end
 
--- Wird von Blizzard fuer jeden neuen Balken aufgerufen: Icon links, Balken rechts
+-- Gespiegelt (Icon rechts, Balken laeuft nach rechts ab)? Wird beim Anlegen festgelegt,
+-- die Balken gehoeren danach Blizzard -> Aenderung erst nach /reload.
+local dotsMirrored = false
+
+-- Wird von Blizzard fuer jeden neuen Balken aufgerufen: Icon links, Balken rechts (gespiegelt umgekehrt)
 local function StyleDotButtonRaw(button)
     -- Blizzards Rohlinge haben keine Groesse/Alpha: wie MSUF selbst setzen
     button:SetSize(DB.width * LAYOUT.target.w, DOT_H)
     button:SetAlpha(1)
+    local m = dotsMirrored
     local icon = button:CreateTexture(nil, "ARTWORK")
     icon:SetSize(DOT_H, DOT_H)
-    icon:SetPoint("LEFT")
+    icon:SetPoint(m and "RIGHT" or "LEFT")
     icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     icon:SetAlpha(1)
     icon:Show()
     local bar = CreateFrame("StatusBar", nil, button)
     bar:SetStatusBarTexture(FLAT)
     bar:SetStatusBarColor(0.55, 0.85, 0.3)
-    bar:SetPoint("TOPLEFT", icon, "TOPRIGHT", DOT_GAP, 0)
-    bar:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT")
+    if m then
+        bar:SetPoint("TOPRIGHT", icon, "TOPLEFT", -DOT_GAP, 0)
+        bar:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT")
+    else
+        bar:SetPoint("TOPLEFT", icon, "TOPRIGHT", DOT_GAP, 0)
+        bar:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT")
+    end
+    bar:SetReverseFill(m)
     local bg = bar:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints(); bg:SetColorTexture(0, 0, 0, 0.65)
     bar:SetMinMaxValues(0, 1); bar:SetValue(0)
@@ -442,9 +542,63 @@ local function CreateTestDots(f)
     end
 end
 
+------------------------------------------------------------------------
+-- Spiegeln: Frames auf der rechten Bildschirmhaelfte laufen von rechts nach links
+-- (Balken fuellen nach links, HP-Text links, Klassen-Icon rechts, DoT-Icons rechts)
+------------------------------------------------------------------------
+local function OnRightHalf(f)
+    local x = f:GetCenter()
+    if not x then return false end
+    return x * f:GetEffectiveScale() > UIParent:GetWidth() * UIParent:GetEffectiveScale() / 2
+end
+
+local function IsMirrored(f)
+    return DB.mirror and OnRightHalf(f) or false
+end
+
+local function ApplyMirror(f)
+    local m = IsMirrored(f)
+    f.mirrored = m
+    f.hp:SetReverseFill(m)
+    f.pp:SetReverseFill(m)
+    if f.cast then f.cast:SetReverseFill(m) end
+    f.hpText:ClearAllPoints()
+    if m then f.hpText:SetPoint("LEFT", 4, 0) else f.hpText:SetPoint("RIGHT", -4, 0) end
+    f.classIcon:ClearAllPoints()
+    if m then
+        f.classIcon:SetPoint("LEFT", f, "RIGHT", 2, 0)
+    else
+        f.classIcon:SetPoint("RIGHT", f, "LEFT", -2, 0)
+    end
+    if f.dots then
+        for i, bar in ipairs(f.dots) do
+            local y = DOT_GAP + (i - 1) * (DOT_H + DOT_GAP)
+            bar:ClearAllPoints()
+            bar.icon:ClearAllPoints()
+            if m then
+                bar:SetPoint("BOTTOMLEFT", f, "TOPLEFT", 0, y)
+                bar:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", -(DOT_H + DOT_GAP), y)
+                bar.icon:SetPoint("LEFT", bar, "RIGHT", DOT_GAP, 0)
+            else
+                bar:SetPoint("BOTTOMLEFT", f, "TOPLEFT", DOT_H + DOT_GAP, y)
+                bar:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", 0, y)
+                bar.icon:SetPoint("RIGHT", bar, "LEFT", -DOT_GAP, 0)
+            end
+            bar:SetReverseFill(m)
+        end
+    end
+end
+
+local function ApplyMirrorAll()
+    for _, f in pairs(frames) do ApplyMirror(f) end
+end
+
+-- Erst aufrufen, wenn der Target-Frame positioniert ist (Spiegelung haengt von der Position ab)
 local function CreateDots(f)
     CreateTestDots(f)
+    dotsMirrored = IsMirrored(f)
     CreateNativeDots(f)
+    ApplyMirror(f)
 end
 
 local function Update(f, event)
@@ -455,32 +609,48 @@ local function Update(f, event)
         f.hp:SetMinMaxValues(0, 1); f.hp:SetValue(0)
         f.pp:SetMinMaxValues(0, 1); f.pp:SetValue(0)
         if f.cast then f.cast:Hide() end
+        f.classIcon:Hide()
         if f.dots then for _, bar in ipairs(f.dots) do bar:Hide() end end
         return
     end
 
-    pcall(function()
-        f.hp:SetMinMaxValues(0, UnitHealthMax(u))
-        f.hp:SetValue(UnitHealth(u))
-    end)
-    f.hp:SetStatusBarColor(HealthColor(u))
-
-    pcall(function()
-        f.pp:SetMinMaxValues(0, UnitPowerMax(u))
-        f.pp:SetValue(UnitPower(u))
-    end)
-    f.pp:SetStatusBarColor(PowerColor(u))
-
-    local ok = pcall(function()
-        f.hpText:SetFormattedText("%.0f%%", UnitHealthPercent(u, true, CurveConstants.ScaleTo100))
-    end)
-    if not ok then f.hpText:SetText("") end
-
+    UpdateHealth(f)
+    UpdatePower(f)
+    UpdateIdentity(f)
     UpdateCast(f)
     -- echte DoTs zeichnet der AuraContainer; Testbalken weg
     if f.dots then for _, bar in ipairs(f.dots) do bar:Hide() end end
-    if f.dotContainer and (event == nil or event == "PLAYER_TARGET_CHANGED" or event == "UNIT_AURA") then
-        RefreshNativeDots(f)
+    if f.dotContainer then RefreshNativeDots(f) end
+end
+
+-- Welche Teile ein Event betrifft; alles andere (Zielwechsel, Gruppe, ...) = volles Update
+local EVENT_PART = {
+    UNIT_HEALTH = "health", UNIT_MAXHEALTH = "health",
+    UNIT_POWER_UPDATE = "power", UNIT_MAXPOWER = "power",
+    UNIT_DISPLAYPOWER = "display", UNIT_FACTION = "identity",
+    UNIT_AURA = "aura",
+}
+for _, ev in ipairs(CAST_EVENTS) do EVENT_PART[ev] = "cast" end
+
+local function OnUnitEvent(f, event)
+    if testMode then return end -- Testmodus zeigt feste Beispielwerte
+    local part = EVENT_PART[event]
+    if not part or not UnitExists(f.unit) then
+        Update(f, event)
+    elseif part == "health" then
+        UpdateHealth(f)
+        if f.unit == "player" then UpdatePlayerVisibility(f, InCombatLockdown()) end
+    elseif part == "power" then
+        UpdatePower(f)
+    elseif part == "display" then
+        UpdatePower(f); UpdateIdentity(f)
+    elseif part == "identity" then
+        UpdateIdentity(f)
+    elseif part == "cast" then
+        UpdateCast(f)
+    elseif part == "aura" then
+        -- nur den DoT-Container anstossen, nicht den ganzen Frame neu bauen
+        if f.dotContainer then RefreshNativeDots(f) end
     end
 end
 
@@ -505,7 +675,10 @@ local function ApplyAll()
     if InCombatLockdown() then pendingApply = true return end
     pendingApply = false
     for _, f in pairs(frames) do ApplyLayout(f) end
+    ApplyMirrorAll() -- erst wenn alle (auch party1 als Anker) positioniert sind
 end
+
+local OpenFrameMenu -- Kontextmenue, definiert nach dem Einstellungsfenster
 
 local function CreateUnitFrame(unit)
     local cfg = LAYOUT[unit]
@@ -534,6 +707,12 @@ local function CreateUnitFrame(unit)
     f.pp:SetPoint("TOPLEFT", f.hp, "BOTTOMLEFT", 0, -1)
     f.pp:SetPoint("TOPRIGHT", f.hp, "BOTTOMRIGHT", 0, -1)
     f.pp:SetHeight(PP_H)
+
+    -- Klassen-Icon links neben dem Frame, so hoch wie der Frame
+    f.classIcon = f:CreateTexture(nil, "ARTWORK")
+    f.classIcon:SetSize(HP_H + PP_H + 3, HP_H + PP_H + 3)
+    f.classIcon:SetPoint("RIGHT", f, "LEFT", -2, 0)
+    f.classIcon:Hide()
 
     -- Kein Namenstext (dafuer Tooltip); HP-Text ohne Outline, nur mit Schatten
     f.hpText = f.hp:CreateFontString(nil, "OVERLAY")
@@ -591,7 +770,6 @@ local function CreateUnitFrame(unit)
     reg("UNIT_POWER_UPDATE", unit)
     reg("UNIT_MAXPOWER", unit)
     reg("UNIT_DISPLAYPOWER", unit)
-    reg("UNIT_NAME_UPDATE", unit)
     reg("UNIT_FACTION", unit)
     if unit:find("^party") then
         reg("UNIT_CONNECTION", unit)
@@ -602,15 +780,28 @@ local function CreateUnitFrame(unit)
     end
     if unit == "target" then
         f:RegisterEvent("PLAYER_TARGET_CHANGED")
-        CreateDots(f)
-        reg("UNIT_AURA", unit)
+        reg("UNIT_AURA", unit) -- DoT-Balken: CreateDots nach dem ersten Layout (PLAYER_LOGIN)
     end
     if unit == "focus" then f:RegisterEvent("PLAYER_FOCUS_CHANGED") end
     if unit == "targettarget" then
         f:RegisterEvent("PLAYER_TARGET_CHANGED")
         reg("UNIT_TARGET", "target")
     end
-    f:SetScript("OnEvent", Update)
+    f:SetScript("OnEvent", OnUnitEvent)
+    if unit == "targettarget" then
+        -- Fuer "targettarget" schickt WoW keine Health-/Power-Events: wie Blizzard
+        -- 5x pro Sekunde abfragen. OnUpdate laeuft nur, solange der Frame sichtbar ist.
+        local elapsed = 0
+        f:SetScript("OnUpdate", function(self, dt)
+            elapsed = elapsed + dt
+            if elapsed < 0.2 then return end
+            elapsed = 0
+            if not testMode and UnitExists(unit) then
+                UpdateHealth(self)
+                UpdatePower(self)
+            end
+        end)
+    end
     f:SetScript("OnShow", Update)
 
     -- Mover (nur sichtbar bei "Frames verschieben")
@@ -638,6 +829,11 @@ local function CreateUnitFrame(unit)
         local p, _, rp, x, y = r:GetPoint()
         DB.pos = DB.pos or {}
         DB.pos[r.unit] = { p, rp, x, y }
+        ApplyMirrorAll()
+    end)
+    -- Rechtsklick im Verschiebemodus: Kontextmenue fuer diesen Frame
+    f.mover:SetScript("OnMouseUp", function(self, button)
+        if button == "RightButton" and OpenFrameMenu then OpenFrameMenu(f) end
     end)
     f.mover:Hide()
 
@@ -835,9 +1031,30 @@ local function MakeFontPicker(parent, y)
     return btn
 end
 
+-- Optionen, die Einstellungsfenster und Kontextmenue gemeinsam nutzen
+local function UpdateAllFrames()
+    for _, f in pairs(frames) do Update(f) end
+end
+
+local function SetClassColor(v)
+    DB.classColor = v
+    UpdateAllFrames()
+end
+
+local function SetClassIconOption(v)
+    DB.classIcon = v
+    UpdateAllFrames()
+end
+
+local function SetMirror(v)
+    DB.mirror = v
+    ApplyMirrorAll()
+    print("|cffffd200SlimFrames:|r DoT-Balken uebernehmen die Spiegelung nach /reload.")
+end
+
 local function BuildPanel()
     panel = CreateFrame("Frame", "SlimFramesConfig", UIParent, "BackdropTemplate")
-    panel:SetSize(230, 276)
+    panel:SetSize(230, 324)
     panel:SetPoint("CENTER")
     panel:SetFrameStrata("DIALOG")
     panel:SetMovable(true); panel:EnableMouse(true); panel:SetClampedToScreen(true)
@@ -867,16 +1084,19 @@ local function BuildPanel()
             function() return testMode end,
             function(v) SetTestMode(v) end),
         MakeCheck(panel, "Klassenfarben", -82,
-            function() return DB.classColor end,
-            function(v) DB.classColor = v; for _, f in pairs(frames) do Update(f) end end),
+            function() return DB.classColor end, SetClassColor),
+        MakeCheck(panel, "Klassen-Icon", -106,
+            function() return DB.classIcon end, SetClassIconOption),
+        MakeCheck(panel, "Rechte Frames spiegeln", -130,
+            function() return DB.mirror end, SetMirror),
     }
-    MakeSlider(panel, "Groesse", -108, 0.6, 1.6, 0.05,
+    MakeSlider(panel, "Groesse", -156, 0.6, 1.6, 0.05,
         function() return DB.scale end,
         function(v) DB.scale = v; ApplyAll() end)
-    MakeSlider(panel, "Breite", -146, 140, 320, 10,
+    MakeSlider(panel, "Breite", -194, 140, 320, 10,
         function() return DB.width end,
         function(v) DB.width = v; ApplyAll() end)
-    MakeFontPicker(panel, -186)
+    MakeFontPicker(panel, -234)
 
     local reset = CreateFrame("Button", nil, panel)
     reset:SetSize(100, 20); reset:SetPoint("BOTTOMLEFT", 14, 10)
@@ -898,6 +1118,76 @@ local function BuildPanel()
 end
 
 ------------------------------------------------------------------------
+-- Kontextmenue im Verschiebemodus (Rechtsklick auf einen Frame)
+------------------------------------------------------------------------
+local FRAME_TITLES = {
+    player = "Spieler", target = "Ziel", targettarget = "Ziel des Ziels", focus = "Fokus",
+    party1 = "Gruppe", party2 = "Gruppe", party3 = "Gruppe", party4 = "Gruppe",
+}
+
+-- Gruppenframes werden als Block behandelt; party1 traegt die Position
+local function MoveRoot(f)
+    return f.unit:find("^party") and frames.party1 or f
+end
+
+-- Frame (bzw. Gruppenblock) horizontal und/oder vertikal auf die Bildschirmmitte setzen
+local function CenterFrame(f, horizontal, vertical)
+    if InCombatLockdown() then return end
+    local root = MoveRoot(f)
+    local last = root == frames.party1 and frames.party4 or root
+    local left, right = root:GetLeft(), root:GetRight()
+    local top, bottom = root:GetTop(), last:GetBottom()
+    local rx, ry = root:GetCenter()
+    if not (left and right and top and bottom and rx and ry) then return end
+    -- Bildschirmmitte in den Koordinaten des Frames (Skalierung beachten)
+    local s = UIParent:GetEffectiveScale() / root:GetEffectiveScale()
+    local sx, sy = UIParent:GetCenter()
+    sx, sy = sx * s, sy * s
+    if horizontal then rx = rx + (sx - (left + right) / 2) end
+    if vertical then ry = ry + (sy - (top + bottom) / 2) end
+    root:ClearAllPoints()
+    root:SetPoint("CENTER", UIParent, "BOTTOMLEFT", rx, ry)
+    DB.pos[root.unit] = { "CENTER", "BOTTOMLEFT", rx, ry }
+    ApplyMirrorAll()
+end
+
+local function ResetFramePosition(f)
+    if InCombatLockdown() then return end
+    DB.pos[MoveRoot(f).unit] = nil
+    ApplyAll()
+end
+
+-- Menue zeigt immer dieselben Eintraege; was gerade nicht geht, ist ausgegraut
+function OpenFrameMenu(f)
+    if not (MenuUtil and MenuUtil.CreateContextMenu) then return end
+    local function Refresh() if panel then panel.Refresh() end end
+    MenuUtil.CreateContextMenu(f.mover, function(_, menu)
+        menu:CreateTitle(FRAME_TITLES[f.unit] or f.unit)
+        menu:CreateButton("Horizontal zentrieren", function() CenterFrame(f, true, false) end)
+        menu:CreateButton("Vertikal zentrieren", function() CenterFrame(f, false, true) end)
+        local reset = menu:CreateButton("Position zuruecksetzen", function() ResetFramePosition(f) end)
+        reset:SetEnabled(DB.pos[MoveRoot(f).unit] ~= nil)
+        menu:CreateDivider()
+        menu:CreateCheckbox("Rechte Frames spiegeln",
+            function() return DB.mirror end,
+            function() SetMirror(not DB.mirror); Refresh() end)
+        menu:CreateCheckbox("Klassenfarben",
+            function() return DB.classColor end,
+            function() SetClassColor(not DB.classColor); Refresh() end)
+        menu:CreateCheckbox("Klassen-Icon",
+            function() return DB.classIcon end,
+            function() SetClassIconOption(not DB.classIcon); Refresh() end)
+        menu:CreateCheckbox("Testmodus",
+            function() return testMode end,
+            function() SetTestMode(not testMode); Refresh() end)
+        menu:CreateDivider()
+        local open = menu:CreateButton("Einstellungen oeffnen", function() panel:Show() end)
+        open:SetEnabled(panel ~= nil and not panel:IsShown())
+        menu:CreateButton("Verschieben beenden", function() SetUnlocked(false); Refresh() end)
+    end)
+end
+
+------------------------------------------------------------------------
 -- Start
 ------------------------------------------------------------------------
 local ev = CreateFrame("Frame")
@@ -912,9 +1202,11 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         DB = SlimFramesDB
         for k, v in pairs(defaults) do if DB[k] == nil then DB[k] = v end end
         DB.pos = DB.pos or {}
+        DB.dotLog = nil -- Diagnose von /slim dots nicht dauerhaft mitschleppen
     elseif event == "PLAYER_LOGIN" then
         for _, unit in ipairs(ORDER) do CreateUnitFrame(unit) end
         ApplyAll()
+        CreateDots(frames.target)
         HideBlizzard()
         for _, f in pairs(frames) do Update(f) end
         BuildPanel()
