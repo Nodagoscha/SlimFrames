@@ -509,7 +509,7 @@ local function LayoutBlockCaps()
     if not s.tex then return end
     local first, last = frames.party1, frames["party" .. PartyCount()]
     -- Hoehe der Enden wie bei einer Einzelklammer (gleiche Skalierung der Textur)
-    local capH = (HP_H + PP_H + 3) + 2 * s.over
+    local capH = first:GetHeight() + 2 * s.over
     local endH = capH * s.slice
     for _, side in ipairs({ "L", "R" }) do
         local p = blockCaps[side]
@@ -566,19 +566,46 @@ local function BarPath(name)
     return FLAT
 end
 
+-- "Klinge": der Frame ist eine Klinge. Oberer Balken (Blitzschlagschild/Aspekt/Bedrohung) =
+-- obere Schneide (hell), Health = Kehle, Mana = untere Schneide (dunkel); ohne Fugen dazwischen.
+-- Cast-, DoT- und Gruppenbalken nutzen weiter die normale Klinge-Textur.
+local function BladeMode()
+    return (BAR_RENAMED[DB.barTexture] or DB.barTexture) == "Klinge"
+end
+
+-- Fuge zwischen den Balken eines Frames (Klinge: keine)
+local function BarGap()
+    return BladeMode() and 0 or 1
+end
+
+local BLADE_TEX = {
+    top = MEDIA .. "KlingeOben",
+    hp = MEDIA .. "KlingeKehle",
+    hpEdge = MEDIA .. "KlingeKehleKante", -- Health ohne oberen Balken: eigene obere Schneide
+    pp = MEDIA .. "KlingeUnten",
+}
+
+-- Textur fuer einen Balken mit Rolle (top/hp/hpEdge/pp); ohne Rolle die gewaehlte Textur
+local function RolePath(role)
+    if role and BladeMode() then return BLADE_TEX[role] end
+    return BarPath(DB.barTexture)
+end
+
 -- Leerer Teil der Balken: dieselbe Textur wie der Balken (gleiche Schattierung), nur dunkel.
 -- Alle Hintergruende werden gemerkt, damit ein Texturwechsel sie mitnimmt.
 local BAR_BG_COLOR = { 0.13, 0.13, 0.15, 0.95 } -- sehr dunkel, Woelbung nur noch zu ahnen
 local barBgs = {}
 
+-- tex.slimRole: Rolle des Balkens im Klinge-Modus (siehe RolePath)
 local function ShadeBarBg(tex)
-    tex:SetTexture((BarPath(DB.barTexture)))
+    tex:SetTexture((RolePath(tex.slimRole)))
     tex:SetVertexColor(BAR_BG_COLOR[1], BAR_BG_COLOR[2], BAR_BG_COLOR[3], BAR_BG_COLOR[4])
 end
 
-local function AddBarBg(bar)
+local function AddBarBg(bar, role)
     local tex = bar:CreateTexture(nil, "BACKGROUND")
     tex:SetAllPoints()
+    tex.slimRole = role
     ShadeBarBg(tex)
     barBgs[#barBgs + 1] = tex
     return tex
@@ -825,7 +852,7 @@ local function DotBarW(f)
 end
 
 -- Wird von Blizzard fuer jeden neuen Balken aufgerufen: Icon links, Balken rechts (gespiegelt umgekehrt)
-local function StyleDotButtonRaw(button, f)
+local function StyleDotButtonRaw(button, f, col)
     -- Blizzards Rohlinge haben keine Groesse/Alpha: wie MSUF selbst setzen
     button:SetSize(DotBarW(f), DotBarH(f)) -- Balken innerhalb der Klammer-Enden, ggf. Icon davor
     button:SetAlpha(1)
@@ -837,8 +864,9 @@ local function StyleDotButtonRaw(button, f)
     icon:SetAlpha(f.dotNoIcon and 0 or 1) -- Blizzard braucht ein Icon, ohne Icon unsichtbar
     icon:Show()
     local bar = CreateFrame("StatusBar", nil, button)
-    bar:SetStatusBarTexture((BarPath(DB.barTexture)))
-    local col = f.dotColor or DOT_COLOR
+    local role = f.dotInline and "top" or nil -- oberer Balken im Frame = obere Schneide
+    bar:SetStatusBarTexture((RolePath(role)))
+    col = col or f.dotColor or DOT_COLOR
     bar:SetStatusBarColor(col[1], col[2], col[3])
     if f.dotNoIcon then
         bar:SetAllPoints(button)
@@ -850,31 +878,26 @@ local function StyleDotButtonRaw(button, f)
         bar:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT")
     end
     bar:SetReverseFill(m)
-    AddBarBg(bar)
-    bar:SetMinMaxValues(0, 1); bar:SetValue(0)
+    AddBarBg(bar, role)
+    -- f.dotStatic: Aura ohne Laufzeit (z.B. Jaeger-Aspekt) -> voller Balken, solange sie an ist
+    bar:SetMinMaxValues(0, 1); bar:SetValue(f.dotStatic and 1 or 0)
     bar:Show()
     -- erst alles selbst einstellen, dann an Blizzard uebergeben
     button:SetIcon(icon)
-    button:SetDurationBar(bar, DotBarOptions())
+    if not f.dotStatic then button:SetDurationBar(bar, DotBarOptions()) end
     if button.SetMouseClickEnabled then button:SetMouseClickEnabled(false) end
 end
 
 local styleCalls = 0
-local function StyleDotButton(button, f)
+local function StyleDotButton(button, f, col)
     styleCalls = styleCalls + 1
     button.slimStyled = true
-    local ok, err = pcall(StyleDotButtonRaw, button, f)
+    local ok, err = pcall(StyleDotButtonRaw, button, f, col)
     if not ok then dotStatus = "Fehler beim Balken-Styling: " .. tostring(err) end
 end
 
-local function DotWidth(f)
-    return FrameWidth(f.unit)
-end
-
 -- Breite folgt der Frame-Breite; Balken stapeln sich nach oben
-local function LayoutNativeDots(f)
-    local c = f.dotContainer
-    if not c then return end
+local function LayoutContainer(f, c)
     local w, h = DotBarW(f), DotBarH(f) -- ggf. Icon + Abstand + Balken
     c:SetSize(w, h)
     c:SetAuraGroupLayout(DOT_GROUP, {
@@ -887,43 +910,62 @@ local function LayoutNativeDots(f)
     c:SetFlowLayoutMaximumLineSize(w)
 end
 
+local function LayoutNativeDots(f)
+    for _, c in ipairs(f.dotContainers or {}) do LayoutContainer(f, c) end
+end
+
+-- Ein AuraContainer je Gruppe. f.dotGroups = { { candidates, color }, ... } gibt jeder Gruppe
+-- ihre eigene Farbe (z.B. Jaeger-Aspekte); alle liegen an derselben Stelle uebereinander.
+-- Ohne f.dotGroups: eine Gruppe aus f.dotFilter/f.dotCandidates/f.dotColor.
+local function CreateContainer(f, filter, candidates, max, col)
+    local ok, c = pcall(CreateFrame, "AuraContainer", nil, f, "CustomAuraContainerTemplate")
+    if not ok or not c then
+        dotStatus = "AuraContainer nicht verfuegbar: " .. tostring(c)
+        return nil
+    end
+    local okSetup, err = pcall(function()
+        if f.dotInline then
+            c:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1) -- im Frame, direkt ueber der Health
+        else
+            -- ueber dem Frame, Icon aussen
+            c:SetPoint("BOTTOMLEFT", f, "TOPLEFT", f.dotMirrored and CapInset() or CapInset() - DotIconW(f), DOT_GAP)
+        end
+        c:SetUnit(f.unit)
+        if c.SetEditModePreviewEnabled then c:SetEditModePreviewEnabled(false) end
+        c:SetEnabled(true)
+        c:AddAuraGroup(DOT_GROUP, filter, {
+            maxFrameCount = max,
+            candidateFilters = candidates,
+            initializeFrame = function(button) StyleDotButton(button, f, col) end,
+        })
+        LayoutContainer(f, c)
+        c:Show()
+    end)
+    if not okSetup then
+        c:Hide()
+        dotStatus = "Fehler beim Einrichten: " .. tostring(err)
+        return nil
+    end
+    return c
+end
+
 local function CreateNativeDots(f)
     local addon = "Blizzard_AuraContainer"
     local isLoaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
     local load = C_AddOns and C_AddOns.LoadAddOn or LoadAddOn
     if isLoaded and not isLoaded(addon) and load then pcall(load, addon) end
 
-    local ok, c = pcall(CreateFrame, "AuraContainer", nil, f, "CustomAuraContainerTemplate")
-    if not ok or not c then
-        dotStatus = "AuraContainer nicht verfuegbar: " .. tostring(c)
-        return
+    local filter = f.dotFilter or "HARMFUL|PLAYER"
+    local groups = f.dotGroups or {
+        { f.dotCandidates or { excludeSpellIDs = DOT_EXCLUDE }, f.dotColor or DOT_COLOR },
+    }
+    f.dotContainers = {}
+    for _, g in ipairs(groups) do
+        local c = CreateContainer(f, filter, g[1], f.dotMax or MAX_DOTS, g[2])
+        if c then f.dotContainers[#f.dotContainers + 1] = c end
     end
-    local okSetup, err = pcall(function()
-        -- ueber dem Frame (Bedrohung liegt jetzt im Frame), Icon aussen
-        if f.dotInline then
-            c:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1) -- im Frame, direkt ueber der Health
-        else
-            c:SetPoint("BOTTOMLEFT", f, "TOPLEFT", f.dotMirrored and CapInset() or CapInset() - DotIconW(f), DOT_GAP)
-        end
-        c:SetUnit(f.unit)
-        if c.SetEditModePreviewEnabled then c:SetEditModePreviewEnabled(false) end
-        c:SetEnabled(true)
-        c:AddAuraGroup(DOT_GROUP, f.dotFilter or "HARMFUL|PLAYER", {
-            maxFrameCount = f.dotMax or MAX_DOTS,
-            candidateFilters = f.dotCandidates or { excludeSpellIDs = DOT_EXCLUDE },
-            initializeFrame = function(button) StyleDotButton(button, f) end,
-        })
-        f.dotContainer = c
-        LayoutNativeDots(f)
-        c:Show()
-    end)
-    if okSetup then
-        dotStatus = "aktiv (Blizzard AuraContainer)"
-    else
-        f.dotContainer = nil
-        c:Hide()
-        dotStatus = "Fehler beim Einrichten: " .. tostring(err)
-    end
+    f.dotContainer = f.dotContainers[1] -- fuer Abfragen "gibt es Balken?" und /slim dots
+    if f.dotContainer then dotStatus = "aktiv (Blizzard AuraContainer)" end
 end
 
 local function TargetHostileRaw()
@@ -935,20 +977,23 @@ end
 -- nur auf feindlichen Einheiten; auf mir selbst kaemen sonst z.B. "Kuerzlich
 -- bandagiert" und Wiederbelebungsnachwirkungen durch. Alpha statt Hide: geht auch im Kampf.
 local function UpdateDotVisibility(f)
-    local c = f.dotContainer
-    if not c then return end
-    if f.unit ~= "target" then c:SetAlpha(1) return end -- eigene Buffs (z.B. Blitzschlagschild): immer
-    local ok, hostile = pcall(TargetHostileRaw)
-    c:SetAlpha((ok and hostile) and 1 or 0)
+    if not f.dotContainers then return end
+    local a = 1 -- eigene Buffs (z.B. Blitzschlagschild, Aspekte): immer
+    if f.unit == "target" then
+        local ok, hostile = pcall(TargetHostileRaw)
+        a = (ok and hostile) and 1 or 0
+    end
+    for _, c in ipairs(f.dotContainers) do c:SetAlpha(a) end
 end
 
--- Blizzard soll den Container neu befuellen (Zielwechsel, neue Aura, Frame sichtbar)
+-- Blizzard soll die Container neu befuellen (Zielwechsel, neue Aura, Frame sichtbar)
 local function RefreshNativeDots(f)
-    local c = f.dotContainer
     UpdateDotVisibility(f)
-    if c and c.UpdateAllAuras then
-        local ok, err = pcall(c.UpdateAllAuras, c)
-        if not ok then dotStatus = "UpdateAllAuras Fehler: " .. tostring(err) end
+    for _, c in ipairs(f.dotContainers or {}) do
+        if c.UpdateAllAuras then
+            local ok, err = pcall(c.UpdateAllAuras, c)
+            if not ok then dotStatus = "UpdateAllAuras Fehler: " .. tostring(err) end
+        end
     end
 end
 
@@ -1022,13 +1067,14 @@ local function CreateTestDots(f, count)
     local col = f.dotColor or { 0.55, 0.85, 0.3 }
     for i = 1, count or MAX_DOTS do
         local bar = CreateFrame("StatusBar", nil, f)
-        bar:SetStatusBarTexture((BarPath(DB.barTexture)))
+        bar.slimRole = f.dotInline and "top" or nil
+        bar:SetStatusBarTexture((RolePath(bar.slimRole)))
         bar:SetStatusBarColor(col[1], col[2], col[3])
         bar:SetHeight(DotBarH(f))
         local y = DOT_GAP + (i - 1) * (DOT_H + DOT_GAP)
         bar:SetPoint("BOTTOMLEFT", f, "TOPLEFT", 0, y)
         bar:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", 0, y)
-        bar.bg = AddBarBg(bar)
+        bar.bg = AddBarBg(bar, bar.slimRole)
         bar.icon = bar:CreateTexture(nil, "ARTWORK")
         bar.icon:SetSize(DOT_H, DOT_H)
         bar.icon:SetPoint("RIGHT", bar, "LEFT", -DOT_GAP, 0)
@@ -1065,15 +1111,18 @@ local function ApplyMirror(f)
         f.cast:SetPoint("TOPLEFT", f, "BOTTOMLEFT", inset, -2)
         f.cast:SetPoint("TOPRIGHT", f, "BOTTOMRIGHT", -inset, -2)
     end
+    -- Texte mittig in der sichtbaren Kehle: hat die Health ihre eigene obere Schneide (Klinge ohne
+    -- oberen Balken), liegt die Kehle PP_H/2 tiefer als die Mitte des Health-Balkens
+    local ty = f.textY or 0
     f.hpText:ClearAllPoints()
-    if m then f.hpText:SetPoint("LEFT", 4, 0) else f.hpText:SetPoint("RIGHT", -4, 0) end
+    if m then f.hpText:SetPoint("LEFT", 4, ty) else f.hpText:SetPoint("RIGHT", -4, ty) end
     -- Name auf der anderen Seite als der HP-Text; Platz fuer den HP-Text freihalten
     local gap = f.hpText:IsShown() and 40 or 4
     f.name:ClearAllPoints()
     if m then
-        f.name:SetPoint("RIGHT", -4, 0); f.name:SetPoint("LEFT", gap, 0); f.name:SetJustifyH("RIGHT")
+        f.name:SetPoint("RIGHT", -4, ty); f.name:SetPoint("LEFT", gap, ty); f.name:SetJustifyH("RIGHT")
     else
-        f.name:SetPoint("LEFT", 4, 0); f.name:SetPoint("RIGHT", -gap, 0); f.name:SetJustifyH("LEFT")
+        f.name:SetPoint("LEFT", 4, ty); f.name:SetPoint("RIGHT", -gap, ty); f.name:SetJustifyH("LEFT")
     end
     f.classIcon:ClearAllPoints()
     if m then
@@ -1145,28 +1194,65 @@ local LIGHTNING_SHIELD = {
 }
 local LIGHTNING_ICON = "Interface\\Icons\\Spell_Nature_LightningShield"
 
-local function CreateShieldBar(f)
+-- Jaeger: oberer Balken zeigt den aktiven Aspekt, Farbe je Aspekt (voller Balken, Aspekte laufen nicht ab)
+local HUNTER_ASPECTS = {
+    { -- Falke (inkl. Drachenfalke): blau
+        { [13165] = true, [14318] = true, [14319] = true, [14320] = true, [14321] = true,
+          [14322] = true, [25296] = true, [27044] = true, [61846] = true, [61847] = true },
+        { 0.25, 0.50, 0.95 },
+    },
+    { -- Gepard: gelb
+        { [5118] = true, [186257] = true },
+        { 0.95, 0.80, 0.15 },
+    },
+    { -- Affe: braun
+        { [13163] = true },
+        { 0.55, 0.36, 0.18 },
+    },
+}
+local HAWK_ICON = "Interface\\Icons\\Spell_Nature_RavenForm"
+
+-- Gemeinsamer Aufbau fuer den oberen Balken im Player-Frame (Platz reserviert CreateUnitFrame)
+local function CreateTopBar(f, testIcon, testValue)
     f.dotFilter = "HELPFUL|PLAYER"
-    f.dotCandidates = { includeSpellIDs = LIGHTNING_SHIELD }
     f.dotMax = 1
     f.dotNoIcon = true
     f.dotInline = true
     f.dotH = PP_H
-    f.dotColor = MANA_COLOR -- gleich wie der Manabalken darunter
-    -- leerer Balken-Hintergrund, solange kein Schild aktiv ist (ueber f.bg, unter den Balken)
+    -- leerer Balken-Hintergrund, solange nichts aktiv ist (ueber f.bg, unter den Balken)
     f.shieldBg = f:CreateTexture(nil, "BORDER")
     f.shieldBg:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1)
     f.shieldBg:SetPoint("TOPRIGHT", f, "TOPRIGHT", -1, -1)
     f.shieldBg:SetHeight(PP_H)
+    f.shieldBg.slimRole = "top"
     ShadeBarBg(f.shieldBg)
     barBgs[#barBgs + 1] = f.shieldBg
-    f:RegisterUnitEvent("UNIT_AURA", "player") -- Schild an/aus -> Container neu befuellen
-    TEST.player.dots = { { LIGHTNING_ICON, 0.80 } } -- Testmodus
+    f:RegisterUnitEvent("UNIT_AURA", "player") -- Aura an/aus -> Container neu befuellen
+    TEST.player.dots = { { testIcon, testValue } } -- Testmodus
     CreateTestDots(f, 1)
     f.dotMirrored = IsMirrored(f)
     CreateNativeDots(f)
     ApplyMirror(f)
 end
+
+local function CreateShieldBar(f)
+    f.dotCandidates = { includeSpellIDs = LIGHTNING_SHIELD }
+    f.dotColor = MANA_COLOR -- gleich wie der Manabalken darunter
+    CreateTopBar(f, LIGHTNING_ICON, 0.80)
+end
+
+local function CreateAspectBar(f)
+    f.dotStatic = true
+    f.dotGroups = {}
+    for i, a in ipairs(HUNTER_ASPECTS) do
+        f.dotGroups[i] = { { includeSpellIDs = a[1] }, a[2] }
+    end
+    f.dotColor = HUNTER_ASPECTS[1][2] -- Testmodus: Falke
+    CreateTopBar(f, HAWK_ICON, 1)
+end
+
+-- Klassen mit oberem Balken im Player-Frame
+local TOP_BAR = { SHAMAN = CreateShieldBar, HUNTER = CreateAspectBar }
 
 local function Update(f, event)
     if testMode then UpdateTest(f) return end
@@ -1237,19 +1323,39 @@ end
 ------------------------------------------------------------------------
 -- Frames bauen
 ------------------------------------------------------------------------
+-- Texturen von Health/Mana/oberem Balken nach Rolle (Klinge-Modus); nach einem Wechsel
+-- neu einfaerben, weil SetStatusBarTexture die Farbe zuruecksetzt
+local function ApplyFrameTextures(f, hasTop)
+    local hpRole = hasTop and "hp" or "hpEdge"
+    local hpTex, ppTex, topTex = RolePath(hpRole), RolePath("pp"), RolePath("top")
+    if f.slimTex == hpTex .. ppTex .. topTex then return end
+    f.slimTex = hpTex .. ppTex .. topTex
+    f.hp:SetStatusBarTexture(hpTex)
+    f.hp.bg.slimRole = hpRole
+    ShadeBarBg(f.hp.bg)
+    f.pp:SetStatusBarTexture(ppTex)
+    if f.threat then f.threat:SetStatusBarTexture(topTex) end
+    Update(f)
+end
+
 local function ApplyLayout(f)
     local cfg = LAYOUT[f.unit]
     f:SetScale(DB.scale)
-    -- Target: Platz fuer den Bedrohungsbalken ueber der Health, nur wenn die Option an ist
-    if f.threat then
-        f.topExtra = DB.threat and (PP_H + 1) or 0
-        f.threatBg:SetShown(DB.threat)
-    end
-    local top = -1 - (f.topExtra or 0)
+    -- Oberer Balken: Schamane/Jaeger immer, Target nur mit Bedrohungs-Option
+    if f.threat then f.threatBg:SetShown(DB.threat) end
+    local hasTop = f.hasTopBar or (f.threat ~= nil and DB.threat)
+    local gap = BarGap()
+    f.topExtra = hasTop and (PP_H + gap) or 0
+    local top = -1 - f.topExtra
     f.hp:ClearAllPoints()
     f.hp:SetPoint("TOPLEFT", 1, top)
     f.hp:SetPoint("TOPRIGHT", -1, top)
-    f:SetSize(FrameWidth(f.unit), HP_H + PP_H + 3 + (f.topExtra or 0))
+    f.pp:ClearAllPoints()
+    f.pp:SetPoint("TOPLEFT", f.hp, "BOTTOMLEFT", 0, -gap)
+    f.pp:SetPoint("TOPRIGHT", f.hp, "BOTTOMRIGHT", 0, -gap)
+    ApplyFrameTextures(f, hasTop)
+    f.textY = (BladeMode() and not hasTop) and -PP_H / 2 or 0 -- Texte in die Mitte der Kehle (ApplyMirror)
+    f:SetSize(FrameWidth(f.unit), HP_H + PP_H + 2 + gap + f.topExtra)
     f:ClearAllPoints()
     if cfg.below then
         f:SetPoint("TOPLEFT", frames[cfg.below], "BOTTOMLEFT", 0, -PARTY_GAP)
@@ -1369,21 +1475,18 @@ local function CreateUnitFrame(unit)
     f.bg:SetColorTexture(0, 0, 0, 0.65)
 
     f.hp = CreateFrame("StatusBar", nil, f)
-    f.hp:SetStatusBarTexture((BarPath(DB.barTexture)))
-    -- Schamane: Platz fuer den Blitzschlagschild-Balken ueber der Health (PP_H + 1 px Fuge)
-    if unit == "player" and select(2, UnitClass("player")) == "SHAMAN" then f.topExtra = PP_H + 1 end
-    local top = -1 - (f.topExtra or 0)
-    f.hp:SetPoint("TOPLEFT", 1, top)
-    f.hp:SetPoint("TOPRIGHT", -1, top)
+    -- Schamane/Jaeger: oberer Balken (Blitzschlagschild/Aspekt) ueber der Health
+    if unit == "player" then
+        local cls = select(2, UnitClass("player"))
+        if cls == "SHAMAN" or cls == "HUNTER" then f.hasTopBar = true end
+    end
+    -- Position, Texturen und Fugen von Health/Mana setzt ApplyLayout
     f.hp:SetHeight(HP_H)
-    AddBarBg(f.hp)
+    f.hp.bg = AddBarBg(f.hp, "hpEdge")
 
     f.pp = CreateFrame("StatusBar", nil, f)
-    f.pp:SetStatusBarTexture((BarPath(DB.barTexture)))
-    f.pp:SetPoint("TOPLEFT", f.hp, "BOTTOMLEFT", 0, -1)
-    f.pp:SetPoint("TOPRIGHT", f.hp, "BOTTOMRIGHT", 0, -1)
     f.pp:SetHeight(PP_H)
-    AddBarBg(f.pp)
+    AddBarBg(f.pp, "pp")
 
     -- Klassen-Icon links neben dem Frame, 75 % der Frame-Hoehe, vertikal mittig
     f.classIcon = f:CreateTexture(nil, "ARTWORK")
@@ -1480,10 +1583,10 @@ local function CreateUnitFrame(unit)
         reg("UNIT_THREAT_LIST_UPDATE", unit)
         reg("UNIT_THREAT_SITUATION_UPDATE", "player")
         -- Bedrohungsbalken im Frame ueber der Health, wie der Manabalken darunter
-        -- (gleiche Dicke, 1 px Fuge, von der Klammer umschlossen; 0-100 %, 100 = Aggro).
-        -- Hoehe des Frames setzt ApplyLayout (f.topExtra), Fuellrichtung ApplyMirror.
+        -- (gleiche Dicke, Fuge wie zwischen Health/Mana, von der Klammer umschlossen; 0-100 %, 100 = Aggro).
+        -- Hoehe des Frames und Textur setzt ApplyLayout, Fuellrichtung ApplyMirror.
         f.threat = CreateFrame("StatusBar", nil, f)
-        f.threat:SetStatusBarTexture((BarPath(DB.barTexture)))
+        f.threat:SetStatusBarTexture((RolePath("top")))
         f.threat:SetMinMaxValues(0, 100)
         f.threat:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1)
         f.threat:SetPoint("TOPRIGHT", f, "TOPRIGHT", -1, -1)
@@ -1492,6 +1595,7 @@ local function CreateUnitFrame(unit)
         -- leerer Balken, solange keine Bedrohung anliegt (ueber f.bg, unter dem Balken)
         f.threatBg = f:CreateTexture(nil, "BORDER")
         f.threatBg:SetAllPoints(f.threat)
+        f.threatBg.slimRole = "top"
         ShadeBarBg(f.threatBg)
         barBgs[#barBgs + 1] = f.threatBg
     end
@@ -1564,7 +1668,7 @@ local function ApplyVisibility()
             f.mover:SetShown(unlocked)
             if forceShow then ForceShow(f) else WatchVisibility(f) end
             -- Testmodus zeigt Fake-DoTs, sonst der echte AuraContainer
-            if f.dotContainer then f.dotContainer:SetShown(not testMode) end
+            for _, c in ipairs(f.dotContainers or {}) do c:SetShown(not testMode) end
             Update(f)
         end
     end
@@ -1665,22 +1769,22 @@ local function ApplyBarTexture()
     for _, tex in ipairs(barBgs) do ShadeBarBg(tex) end -- Hintergruende mitnehmen
     local path = BarPath(DB.barTexture)
     for _, f in pairs(frames) do
-        f.hp:SetStatusBarTexture(path)
-        f.pp:SetStatusBarTexture(path)
+        -- Health/Mana/Bedrohung (Rollen-Texturen, Fugen, Frame-Hoehe) macht ApplyLayout ueber ApplyAll
         if f.cast then
             f.cast:SetStatusBarTexture(path)
             f.cast:SetStatusBarColor(0.95, 0.75, 0.2)
         end
-        if f.threat then f.threat:SetStatusBarTexture(path) end
         if f.dots then
             for _, bar in ipairs(f.dots) do
-                bar:SetStatusBarTexture(path)
+                bar:SetStatusBarTexture((RolePath(bar.slimRole)))
                 local col = f.dotColor or DOT_COLOR
                 bar:SetStatusBarColor(col[1], col[2], col[3])
             end
         end
         Update(f)
     end
+    ApplyAll()        -- Klinge an/aus: Rollen-Texturen, Fugen und Frame-Hoehen (im Kampf danach)
+    LayoutBlockCaps() -- Gruppenklammer folgt der Frame-Hoehe
 end
 
 -- Auswahlfeld (Knopf + Liste rechts neben dem Panel) fuer Schriften und Balken-Texturen.
@@ -2191,7 +2295,8 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         for _, unit in ipairs(ORDER) do CreateUnitFrame(unit) end
         ApplyAll()
         CreateDots(frames.target)
-        if select(2, UnitClass("player")) == "SHAMAN" then CreateShieldBar(frames.player) end
+        local topBar = TOP_BAR[select(2, UnitClass("player"))]
+        if topBar then topBar(frames.player) end
         CreateBlockCaps()
         LayoutBlockCaps()
         HideBlizzard()

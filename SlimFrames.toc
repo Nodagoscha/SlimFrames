@@ -2,7 +2,7 @@
 ## Title: SlimFrames
 ## Notes: Minimale Unit Frames. Player, Pet, Target, Target-of-Target, Focus, Gruppe. /slim oeffnet die Einstellungen, /slim test zeigt Beispieldaten.
 ## Author: Stefan
-## Version: 0.1
+## Version: 0.2
 ## SavedVariables: SlimFramesDB
 
 SlimFrames.lua
