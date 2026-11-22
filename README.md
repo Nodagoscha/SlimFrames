@@ -1,20 +1,29 @@
 # SlimFrames
 
-Minimale Unit Frames fuer World of Warcraft: Player, Target, Target-of-Target, Focus und Gruppe (Mitglied 2-5).
+Minimale Unit Frames fuer World of Warcraft: Player, Pet, Target, Target-of-Target, Focus und Gruppe (Mitglied 2-5).
 
-- `/slim` oeffnet die Einstellungen (Skalierung, Breite, Klassenfarben, Klassen-Icon, Spiegeln, Bedrohung, Schrift, Frames verschieben, Testmodus).
+- `/slim` oeffnet die Einstellungen (Skalierung, Breite, Klassenfarben, Klassen-Icon, Spiegeln, Bedrohung, Namen, Ziel des Ziels, Mikromenue-Skin, Schrift, Balken-Textur, Klammer-Form, Frames verschieben, Testmodus).
 - Schriftauswahl: alle Schriften aus LibSharedMedia (falls ein anderes Addon es laedt), sonst die Blizzard-Schriften.
+- Balken-Textur: Klinge (Standard; Kanten wie Kante stark mit konkaver Rinne dazwischen), Flach, Kante, Kante stark (eigene Texturen in Media/) oder Blizzard. Die DoT-Balken uebernehmen sie erst nach /reload.
 - `/slim test` schaltet den Testmodus um: alle Frames inkl. Gruppe werden mit Beispieldaten gezeigt,
   damit man sie ohne Ziel, Fokus oder Gruppe einstellen kann. Endet automatisch bei Kampfbeginn
   oder beim Schliessen der Einstellungen.
-- Player-Frame ist ausgeblendet, solange man nicht im Kampf ist, kein Ziel hat und volles Leben hat (Fade-out 1 s); bei Mouseover blendet er in 0,3 s ein.
-- Bedrohung (Standard an): schmaler Streifen fest im Target-Frame ueber dem HP-Balken mit meiner Bedrohung (voll = Aggro), gefaerbt nach Stufe: grau unter dem Tank, gelb ueber dem Tank, orange Aggro knapp, rot sichere Aggro. Nur sichtbar, solange ich auf der Bedrohungsliste stehe.
-- My-DoTs: ueber dem Target-Frame je ein Balken mit Symbol und Restzeit fuer jeden eigenen Debuff auf dem Ziel (max. 4, z.B. Schlangenbiss).
-- Klassen-Icon (optional): quadratisches Klassen-Icon ohne Rand vor dem Frame, nur bei Spielern (nicht an Player- und Target-Frame).
+- Player- und Pet-Frame sind ausgeblendet, solange man nicht im Kampf ist, kein Ziel hat und die jeweilige Einheit volles Leben hat (Fade-out 1 s); bei Mouseover blendet er in 0,3 s ein.
+- Jaeger-Pet: runder Punkt mittig auf der rechten Klammer des Pet-Frames (gespiegelt: links) zeigt die Zufriedenheit - rot = ungluecklich (75 % Schaden), gelb = zufrieden (100 %), gruen = gluecklich (125 %). Tooltip beim Drueberfahren; ohne Jaeger-Pet ausgeblendet.
+- Zielmarkierung (Totenkopf, Kreuz, Stern, ...) am Target-Frame: aussen neben der Klammer, von der Bildschirmmitte weg; Testmodus zeigt den Totenkopf.
+- Kampf-Markierung: roter Punkt (wie "ungluecklich" beim Pet) mittig auf der rechten Klammer des Player-Frames, solange man im Kampf ist; Tooltip "Im Kampf". Beim Erholen (Gasthaus, Hauptstadt) ist derselbe Punkt gruen, Tooltip "Erholung"; Kampf hat Vorrang.
+- Schamane: Blitzschlagschild als blauer Balken ohne Icon (laeuft mit der Restdauer ab) im Player-Frame direkt ueber der Health: so dick wie der Manabalken, 1 px Fuge, von der Klammer umschlossen (der Frame wird dafuer etwas hoeher). Ohne Schild bleibt der leere, dunkle Balken stehen; im Testmodus mit Beispielwert.
+- Bedrohung (Standard an): Balken im Target-Frame direkt ueber der Health, so dick wie der Manabalken und von der Klammer umschlossen (ohne Bedrohung bleibt der leere, dunkle Balken stehen; Option aus = Frame wieder niedriger, umschalten nur ausserhalb des Kampfs), mit meiner Bedrohung (voll = Aggro), gefaerbt nach Stufe: grau unter dem Tank, gelb ueber dem Tank, orange Aggro knapp, rot sichere Aggro. Nur sichtbar, solange ich auf der Bedrohungsliste stehe.
+- My-DoTs: ueber dem Target-Frame je ein Balken mit Symbol und Restzeit fuer jeden eigenen Debuff auf dem Ziel (max. 4, z.B. Schlangenbiss). Nur auf angreifbaren Zielen; auf freundlichen Zielen (auch mir selbst) keine DoT-Balken, damit z.B. Kuerzlich bandagiert nicht erscheint.
+- Silberne Klammern: links und rechts an jedem Frame eine silberne Klammer ueber Leben und Ressource. Form waehlbar: Ohne, Klinge (Standard; Stange mit Mittelgrat, oben/unten 45 Grad nach innen geknickt, eigene linke/rechte Textur), Eckig, Rund, Parierstange (Rubin-Rauten an den Enden) oder Schmal (gerade Silberleiste mit Fase oben und unten, 1 px hoeher als die Balken). DoT- und Cast-Balken sind immer (auch bei Ohne) je Seite 6 px schmaler als der Frame und liegen damit innerhalb der Klammer-Enden (DoT-Balken nach /reload).
+- Klassen-Icon (optional): quadratisches Klassen-Icon ohne Rand vor dem Frame (75 % der Frame-Hoehe), nur an den Gruppenframes.
 - Spiegeln (optional): Frames auf der rechten Bildschirmhaelfte laufen von rechts nach links (Balken, HP-Text, Klassen-Icon, DoT-Icons). Die DoT-Balken uebernehmen das erst nach /reload.
-- Keine Namen auf den Frames; Name & Details zeigt der Tooltip beim Drueberfahren.
-- Die Gruppenframes werden als Block verschoben.
-- Rechtsklick auf einen Frame im Verschiebemodus: Kontextmenue (horizontal/vertikal zentrieren, Position zuruecksetzen, Spiegeln, Klassenfarben, Klassen-Icon, Bedrohung, Testmodus, Einstellungen, Verschieben beenden).
+- Namen (Standard an): Name links im HP-Balken, gespiegelt rechts; Details zeigt der Tooltip beim Drueberfahren.
+- Ziel des Ziels (Standard an): abgeschaltet ist der ToT-Frame komplett weg, auch im Test- und Verschiebemodus. Umschalten nur ausserhalb des Kampfs.
+- Mikromenue-Skin (Standard an): jeder Knopf (Charakter, Talente usw.) wird eine dunkle abgerundete Kachel mit eigenem flachem Symbol in Silber; Mouseover: gelber Rand, Symbol weiss; gesperrte Knoepfe blass. Funktioniert auch, wenn Bartender das Mikromenue anordnet.
+- Die Gruppenframes werden als Block verschoben und haben statt einzelner Klammern eine gemeinsame Klammer um den ganzen Block; sie waechst mit der Gruppengroesse (Enden fest, gerades Mittelstueck gestreckt).
+- Beim Ziehen im Verschiebemodus rasten Frames (Gruppe: der ganze Block) an der Bildschirmmitte ein, waagerecht und senkrecht, sobald sie ihr auf 12 Pixel nahe kommen; eine gelbe Hilfslinie zeigt das Einrasten.
+- Rechtsklick auf einen Frame im Verschiebemodus: Kontextmenue (horizontal/vertikal zentrieren, Position zuruecksetzen, Spiegeln, Namen, Klassenfarben, Klassen-Icon, Klammer-Form, Bedrohung, Ziel des Ziels, Mikromenue-Skin, Testmodus, Einstellungen, Verschieben beenden).
 - `/slim reset` setzt alle Positionen zurueck.
 - `/slim dots` gibt eine Diagnose der My-DoT-Balken im Chat aus.
 - Einstellungen werden in `SlimFramesDB` gespeichert.
