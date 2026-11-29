@@ -10,10 +10,14 @@ Minimale Unit Frames fuer World of Warcraft: Player, Pet, Target, Target-of-Targ
   oder beim Schliessen der Einstellungen.
 - Player- und Pet-Frame sind ausgeblendet, solange man nicht im Kampf ist, kein Ziel hat und die jeweilige Einheit volles Leben hat (Fade-out 1 s); bei Mouseover blendet er in 0,3 s ein.
 - Jaeger-Pet: runder Punkt mittig auf der rechten Klammer des Pet-Frames (gespiegelt: links) zeigt die Zufriedenheit - rot = ungluecklich (75 % Schaden), gelb = zufrieden (100 %), gruen = gluecklich (125 %). Tooltip beim Drueberfahren; ohne Jaeger-Pet ausgeblendet.
+- Gruppenleiter: Krone mittig auf der oberen Kante von Player- und Gruppenframe, auf der Namensseite (gespiegelt rechts); Testmodus zeigt sie am Tank (Gruppe 1).
+- PvP-Markierung: Fraktionswappen (Horde/Allianz, bei Frei-fuer-alle das FFA-Wappen) mittig auf der oberen Kante des Player-Frames, gegenueber der Krone, solange man PvP-geflaggt ist; Testmodus zeigt es immer.
 - Zielmarkierung (Totenkopf, Kreuz, Stern, ...) am Target-Frame: aussen neben der Klammer, von der Bildschirmmitte weg; Testmodus zeigt den Totenkopf.
 - Kampf-Markierung: roter Punkt (wie "ungluecklich" beim Pet) mittig auf der rechten Klammer des Player-Frames, solange man im Kampf ist; Tooltip "Im Kampf". Beim Erholen (Gasthaus, Hauptstadt) ist derselbe Punkt gruen, Tooltip "Erholung"; Kampf hat Vorrang.
+- Player-Zauberbalken als Reflex auf den Schneiden: statt eines eigenen Balkens laeuft im 1-px-Rand direkt ueber dem obersten und unter dem untersten Balken ein weisser Lichtpunkt mit dem Cast-Fortschritt mit, mit 60 px Schweif nach links (gespiegelt nach rechts); kanalisierte Zauber laufen rueckwaerts. Target und Focus behalten den gelben Zauberbalken unter dem Frame.
 - Schamane: Blitzschlagschild als blauer Balken ohne Icon (laeuft mit der Restdauer ab) im Player-Frame direkt ueber der Health: so dick wie der Manabalken, 1 px Fuge, von der Klammer umschlossen (der Frame wird dafuer etwas hoeher). Ohne Schild bleibt der leere, dunkle Balken stehen; im Testmodus mit Beispielwert.
 - Jaeger: derselbe obere Balken zeigt den aktiven Aspekt als vollen Balken: Falke (auch Drachenfalke) blau, Gepard gelb, Affe braun. Andere Aspekte oder keiner: leerer Balken.
+- Druide: derselbe obere Balken zeigt Dornen als gruenen Balken, der mit der Restdauer ablaeuft. Ohne Dornen: leerer Balken.
 - Bedrohung (Standard an): Balken im Target-Frame direkt ueber der Health, so dick wie der Manabalken und von der Klammer umschlossen (ohne Bedrohung bleibt der leere, dunkle Balken stehen; Option aus = Frame wieder niedriger, umschalten nur ausserhalb des Kampfs), mit meiner Bedrohung (voll = Aggro), gefaerbt nach Stufe: grau unter dem Tank, gelb ueber dem Tank, orange Aggro knapp, rot sichere Aggro. Nur sichtbar, solange ich auf der Bedrohungsliste stehe.
 - My-DoTs: ueber dem Target-Frame je ein Balken mit Symbol und Restzeit fuer jeden eigenen Debuff auf dem Ziel (max. 4, z.B. Schlangenbiss). Nur auf angreifbaren Zielen; auf freundlichen Zielen (auch mir selbst) keine DoT-Balken, damit z.B. Kuerzlich bandagiert nicht erscheint.
 - Silberne Klammern: links und rechts an jedem Frame eine silberne Klammer ueber Leben und Ressource. Form waehlbar: Ohne, Klinge (Standard; Stange mit Mittelgrat, oben/unten 45 Grad nach innen geknickt, eigene linke/rechte Textur), Eckig, Rund, Parierstange (Rubin-Rauten an den Enden) oder Schmal (gerade Silberleiste mit Fase oben und unten, 1 px hoeher als die Balken). DoT- und Cast-Balken sind immer (auch bei Ohne) je Seite 6 px schmaler als der Frame und liegen damit innerhalb der Klammer-Enden (DoT-Balken nach /reload).
@@ -28,6 +32,32 @@ Minimale Unit Frames fuer World of Warcraft: Player, Pet, Target, Target-of-Targ
 - `/slim reset` setzt alle Positionen zurueck.
 - `/slim dots` gibt eine Diagnose der My-DoT-Balken im Chat aus.
 - Einstellungen werden in `SlimFramesDB` gespeichert.
+
+## Aufbau
+
+Der Code ist nach Themen auf mehrere Dateien verteilt (Ladereihenfolge in `SlimFrames.toc`):
+
+| Datei | Inhalt |
+|---|---|
+| `Core.lua` | Konstanten, Einstellungen (`DB`), Laufzeit-Zustand, Testdaten, Layout, Farben, Ein-/Ausblenden |
+| `Media.lua` | Schriften, Klammer-Formen, Balken-Texturen |
+| `Markers.lua` | Zufriedenheit/Kampf-Punkt, Zielmarkierung, Krone, PvP-Wappen |
+| `Party.lua` | gemeinsame Klammer um den Gruppenblock |
+| `Bars.lua` | Zauber-Reflex, Leben, Ressource, Bedrohung, Farben, Klassen-Icon |
+| `Dots.lua` | My-DoTs (Blizzard AuraContainer), Testbalken, `/slim dots` |
+| `Layout.lua` | Spiegeln, Groesse und Position der Frames |
+| `ClassBars.lua` | Klassenleisten: Blitzschlagschild, Jaeger-Aspekt, Dornen |
+| `Mover.lua` | Ziehen mit Einrasten im Verschiebemodus |
+| `UnitFrame.lua` | Frames bauen und aktualisieren, Test-/Verschiebemodus, Blizzard-Frames ausblenden |
+| `MicroMenu.lua` | Mikromenue-Skin |
+| `Config.lua` | Einstellungsfenster und Kontextmenue |
+| `Init.lua` | Events und `/slim` |
+
+Regeln:
+- Die Dateien teilen sich die Tabelle `ns` (`local ADDON, ns = ...`). Was andere Dateien brauchen, steht am Dateiende als `ns.Name = Name` und wird am Anfang der nutzenden Datei als `local Name = ns.Name` geholt - das geht nur aus Dateien, die vorher geladen werden. Aufrufe in spaeter geladene Dateien laufen zur Laufzeit ueber `ns.Name(...)` (z.B. `ns.Update`, `ns.OpenFrameMenu`).
+- Werte, die sich zur Laufzeit aendern und in mehreren Dateien gebraucht werden (`unlocked`, `testMode`, ...), stehen in `ns.state` (in jeder Datei `S`), nie als eigene Locals.
+- `DB` bleibt immer dieselbe Tabelle; `Init.lua` kopiert die gespeicherten Werte beim Laden hinein.
+- Lua erlaubt hoechstens 200 Locals pro Datei. Waechst ein Thema stark, bekommt es eine eigene Datei.
 
 ## Installation
 

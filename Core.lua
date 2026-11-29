@@ -1,0 +1,244 @@
+-- SlimFrames: minimale Unit Frames fuer WoW: Forever (Midnight-API, secret values)
+-- Regel Nr. 1: Health/Power/Cast-Werte NIE verrechnen, nur direkt an StatusBars/FontStrings reichen.
+
+local ADDON, ns = ...
+local FLAT = "Interface\\Buttons\\WHITE8X8"
+local FONT = STANDARD_TEXT_FONT
+
+local HP_H, PP_H = 24, 5
+
+local defaults = { scale = 1, width = 220, classColor = true, classIcon = false, mirror = false, threat = true, capStyle = "Klinge", barTexture = "Klinge", names = true, tot = true, microSkin = true }
+
+-- Einstellungen. Bleibt immer dieselbe Tabelle (Init.lua kopiert die gespeicherten Werte
+-- hinein), damit jede Datei sie als local halten kann.
+local DB = {}
+
+-- Zustand, der sich zur Laufzeit aendert und in mehreren Dateien gebraucht wird
+local S = { unlocked = false, testMode = false, pendingApply = false, blockCapsPending = false, microPending = false }
+ns.state = S
+local frames = {}
+
+-- Beispieldaten fuer den Testmodus (eigene Zahlen, daher keine secret values)
+local TEST = {
+    player       = { hp = 0.85, pp = 0.70, cast = 0.8 },
+    target       = { name = "Trainingsattrappe", hp = 0.62, pp = 0.40, reaction = 2, cast = 0.6, raidIcon = 8,
+                     threat = 72, threatStatus = 1,
+                     dots = { { "Interface\\Icons\\Ability_Hunter_Quickshot", 0.70 },     -- Schlangenbiss
+                              { "Interface\\Icons\\Ability_Hunter_SniperShot", 0.35 } } }, -- Mal des Jaegers
+    targettarget = { name = "Heiler", class = "PRIEST", hp = 0.93, pp = 0.80 },
+    pet          = { name = "Begleiter", hp = 0.80, pp = 0.50, power = "FOCUS", happiness = 3 },
+    focus        = { name = "Fokus-Gegner", hp = 0.45, pp = 0.25, reaction = 4, cast = 0.3 },
+    party1       = { name = "Tank", class = "WARRIOR", hp = 0.74, pp = 0.35, power = "RAGE", leader = true },
+    party2       = { name = "Magierin", class = "MAGE", hp = 0.55, pp = 0.90 },
+    party3       = { name = "Jaegerin", class = "HUNTER", hp = 1.00, pp = 0.60, power = "FOCUS" },
+    party4       = { name = "Schurke", class = "ROGUE", hp = 0.31, pp = 0.75, power = "ENERGY" },
+}
+
+local ORDER = { "player", "pet", "target", "targettarget", "focus", "party1", "party2", "party3", "party4" }
+local PARTY_GAP = 4
+-- Player- und Pet-Frame nur im Kampf, mit Ziel, bei Verletzung oder bei Mouseover sichtbar.
+-- Sie werden dafuer nie versteckt, nur auf Alpha 0 gesetzt: so bleiben sie per Maus
+-- erreichbar (Mouseover blendet ein), und Alpha darf man auch im Kampf aendern.
+-- (Der Pet-Frame wird zusaetzlich per Unit Watch versteckt, wenn kein Begleiter da ist.)
+local FADE_IN, FADE_OUT = 0.3, 1 -- Sekunden fuer 0 -> 1 bzw. 1 -> 0
+local FADING = { player = true, pet = true }
+
+-- Leben bei 100 %? Seit Midnight sind die Lebenswerte (auch die eigenen) oft geheim und
+-- lassen sich nicht vergleichen. Loesung wie MSUF: eine Stufenkurve ueber UnitHealthPercent
+-- liefert direkt den Alpha-Wert - 1 bei Schaden, bei vollem Leben den gewuenschten Wert.
+-- Das Ergebnis darf geheim sein, SetAlpha nimmt es trotzdem an.
+local hurtCurves = {}
+local function HurtCurve(a)
+    local k = math.floor(a * 20 + 0.5) -- 21 Stufen reichen fuer einen weichen Fade
+    if hurtCurves[k] == nil then
+        local curve = false
+        if C_CurveUtil and C_CurveUtil.CreateCurve and Enum and Enum.LuaCurveType then
+            curve = C_CurveUtil.CreateCurve()
+            curve:SetType(Enum.LuaCurveType.Step)
+            curve:AddPoint(0, 1)     -- verletzt: sichtbar
+            curve:AddPoint(1, k / 20) -- volles Leben: Fade-Wert
+        end
+        hurtCurves[k] = curve
+    end
+    return hurtCurves[k]
+end
+
+-- Alpha setzen; unter 1 bleibt der Frame trotzdem sichtbar, solange die Einheit verletzt ist.
+-- f.fadeAlpha merkt sich den Fade-Wert, denn GetAlpha() kann danach geheim sein.
+local function SetFadeAlpha(f, a)
+    f.fadeAlpha = a
+    local curve = a < 1 and UnitHealthPercent and UnitExists(f.unit) and HurtCurve(a)
+    if curve then
+        f:SetAlpha(UnitHealthPercent(f.unit, false, curve))
+    else
+        f:SetAlpha(a)
+    end
+end
+
+local function FaderOnUpdate(self, elapsed)
+    local f = self.frame
+    local a = (f.fadeAlpha or 1) + self.step * elapsed
+    if (self.step > 0 and a >= self.to) or (self.step < 0 and a <= self.to) then
+        SetFadeAlpha(f, self.to)
+        self:Hide()
+    else
+        SetFadeAlpha(f, a)
+    end
+end
+
+-- Jeder ausblendbare Frame hat seinen eigenen Fader (laeuft nur waehrend eines Fades)
+local function StopFade(f)
+    if f.fader then f.fader:Hide() end
+end
+
+local function FadeTo(f, to, duration)
+    StopFade(f)
+    local from = f.fadeAlpha or 1
+    if math.abs(from - to) < 0.01 or duration <= 0 then
+        SetFadeAlpha(f, to) -- auch ohne Aenderung: Lebenszustand neu einrechnen
+        return
+    end
+    local fd = f.fader
+    if not fd then
+        fd = CreateFrame("Frame")
+        fd:Hide()
+        fd.frame = f
+        fd:SetScript("OnUpdate", FaderOnUpdate)
+        f.fader = fd
+    end
+    fd.to = to
+    fd.step = (to > from and 1 or -1) / duration
+    fd:Show()
+end
+
+-- Gilt fuer Player- und Pet-Frame; "verletzt" (unter 100 % Leben) steckt in SetFadeAlpha
+local function UpdatePlayerVisibility(f, inCombat, instant)
+    if not f or S.unlocked or S.testMode then return end
+    if inCombat or UnitExists("target") then
+        FadeTo(f, 1, 0)
+    elseif f.hover then
+        FadeTo(f, 1, FADE_IN)
+    else
+        FadeTo(f, 0, instant and 0 or FADE_OUT)
+    end
+end
+
+-- Normale Sichtbarkeit: Player per Alpha-Logik, Pet per Unit Watch + Alpha-Logik,
+-- alle anderen per Unit Watch
+-- Per Option abgeschaltete Frames (aktuell nur Ziel des Ziels)
+local function FrameEnabled(unit)
+    return unit ~= "targettarget" or DB.tot ~= false
+end
+
+local function HideDisabled(f)
+    UnregisterUnitWatch(f)
+    f:Hide()
+end
+
+local function WatchVisibility(f, instant)
+    if not FrameEnabled(f.unit) then return HideDisabled(f) end
+    if f.unit == "player" then
+        if not InCombatLockdown() then f:Show() end
+    else
+        RegisterUnitWatch(f)
+    end
+    if FADING[f.unit] then UpdatePlayerVisibility(f, InCombatLockdown(), instant) end
+end
+
+local function ForceShow(f)
+    if not FrameEnabled(f.unit) then return HideDisabled(f) end
+    if FADING[f.unit] then StopFade(f); SetFadeAlpha(f, 1) end
+    if f.unit ~= "player" then UnregisterUnitWatch(f) end
+    f:Show()
+end
+local LAYOUT = {
+    player       = { w = 1.0, cast = true,  pos = { "CENTER", "CENTER", -260, -170 } },
+    target       = { w = 1.0, cast = true,  pos = { "CENTER", "CENTER",  260, -170 } },
+    targettarget = { w = 0.55, cast = false, pos = { "CENTER", "CENTER",  260, -225 } },
+    -- (target bekommt zusaetzlich die My-DoT-Balken, siehe CreateDots)
+    pet          = { w = 0.55, cast = false, pos = { "CENTER", "CENTER", -260, -225 } },
+    focus        = { w = 0.55, cast = true,  pos = { "CENTER", "CENTER", -260, -280 } },
+    -- Gruppe: party1 traegt die Position, party2-4 haengen jeweils darunter
+    party1       = { w = 0.80, cast = false, pos = { "TOPLEFT", "TOPLEFT", 40, -220 } },
+    party2       = { w = 0.80, cast = false, below = "party1" },
+    party3       = { w = 0.80, cast = false, below = "party2" },
+    party4       = { w = 0.80, cast = false, below = "party3" },
+}
+
+-- Frame-Breite auf gerade Pixel runden: bei ungerader Breite liegen die Kanten eines
+-- mittig verankerten Frames auf halben Pixeln und der 1-px-Rand verschwindet.
+local function FrameWidth(unit)
+    return math.floor(DB.width * LAYOUT[unit].w / 2 + 0.5) * 2
+end
+
+local CAST_EVENTS = {
+    "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_DELAYED",
+    "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED",
+    "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP", "UNIT_SPELLCAST_CHANNEL_UPDATE",
+    "UNIT_SPELLCAST_EMPOWER_START", "UNIT_SPELLCAST_EMPOWER_STOP", "UNIT_SPELLCAST_EMPOWER_UPDATE",
+}
+
+------------------------------------------------------------------------
+-- Farben (in pcall, falls ein Wert "secret" ist). Feste Funktionen statt
+-- pcall(function() ... end): erzeugt keinen Muell pro Aufruf.
+------------------------------------------------------------------------
+local function HealthColorRaw(u)
+    if DB.classColor and UnitIsPlayer(u) then
+        local _, class = UnitClass(u)
+        local c = class and RAID_CLASS_COLORS[class]
+        if c then return c.r, c.g, c.b end
+    else
+        local reaction = UnitReaction("player", u)
+        if reaction then
+            if reaction <= 2 then return 0.8, 0.2, 0.2 end
+            if reaction == 4 then return 0.95, 0.8, 0.2 end
+        end
+    end
+    return 0.2, 0.8, 0.25
+end
+
+local function HealthColor(u)
+    local ok, r, g, b = pcall(HealthColorRaw, u)
+    if ok then return r, g, b end
+    return 0.2, 0.8, 0.25
+end
+
+-- Mana etwas heller als Blizzards reines Blau; der Blitzschlagschild-Balken nutzt dieselbe Farbe
+local MANA_COLOR = { 0.20, 0.42, 0.95 }
+
+local function PowerColorRaw(u)
+    local t, token = UnitPowerType(u)
+    if token == "MANA" or t == 0 then return MANA_COLOR[1], MANA_COLOR[2], MANA_COLOR[3] end
+    local c = PowerBarColor and (PowerBarColor[token] or PowerBarColor[t])
+    if c then return c.r, c.g, c.b end
+    return 0.3, 0.4, 0.9
+end
+
+local function PowerColor(u)
+    local ok, r, g, b = pcall(PowerColorRaw, u)
+    if ok then return r, g, b end
+    return 0.3, 0.4, 0.9
+end
+
+-- fuer die anderen Dateien
+ns.ADDON = ADDON
+ns.DB = DB
+ns.defaults = defaults
+ns.frames = frames
+ns.ORDER = ORDER
+ns.UpdatePlayerVisibility = UpdatePlayerVisibility
+ns.FrameWidth = FrameWidth
+ns.FLAT = FLAT
+ns.FONT = FONT
+ns.HP_H = HP_H
+ns.LAYOUT = LAYOUT
+ns.PARTY_GAP = PARTY_GAP
+ns.PP_H = PP_H
+ns.CAST_EVENTS = CAST_EVENTS
+ns.FADING = FADING
+ns.ForceShow = ForceShow
+ns.MANA_COLOR = MANA_COLOR
+ns.PowerColor = PowerColor
+ns.TEST = TEST
+ns.WatchVisibility = WatchVisibility
+ns.HealthColor = HealthColor

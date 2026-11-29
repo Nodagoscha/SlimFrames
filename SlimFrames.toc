@@ -5,4 +5,17 @@
 ## Version: 0.2
 ## SavedVariables: SlimFramesDB
 
-SlimFrames.lua
+# Reihenfolge wichtig: jede Datei holt sich am Anfang, was die davor ueber ns bereitstellen
+Core.lua
+Media.lua
+Markers.lua
+Party.lua
+Bars.lua
+Dots.lua
+Layout.lua
+ClassBars.lua
+Mover.lua
+UnitFrame.lua
+MicroMenu.lua
+Config.lua
+Init.lua
