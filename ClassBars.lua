@@ -1,104 +1,80 @@
--- SlimFrames: Klassenleisten im Player-Frame: Blitzschlagschild, Jaeger-Aspekt, Dornen
+-- SlimFrames: Klassenleiste im Player-Frame (oberer Balken ueber der Health)
+--   Schamane: Blitzschlagschild (laeuft ab), Druide: Dornen (laeuft ab),
+--   Jaeger: aktiver Aspekt (voller Balken, Farbe je Aspekt).
+--   HasClassBar() -> Platz reservieren (CreateUnitFrame), CreateClassBar(f) -> nach dem Login anlegen.
+--   Ohne aktive Aura bleibt der leere, dunkle Balken stehen. Blizzards includeSpellIDs greift
+--   bei HELPFUL auf mir selbst (unterstuetzbare Einheit).
 
 local ADDON, ns = ...
 local MANA_COLOR, PP_H, TEST = ns.MANA_COLOR, ns.PP_H, ns.TEST -- Core.lua
-local barBgs, ShadeBarBg = ns.barBgs, ns.ShadeBarBg -- Media.lua
-local CreateNativeDots, CreateTestDots = ns.CreateNativeDots, ns.CreateTestDots -- Dots.lua
-local ApplyMirror, IsMirrored = ns.ApplyMirror, ns.IsMirrored -- Layout.lua
+local AddTopBarBg = ns.AddTopBarBg -- Media.lua
+local CreateAuraBars = ns.CreateAuraBars -- Layout.lua
 
--- Klassen mit oberem Balken im Player-Frame. Der Aufbau steckt im do-Block, damit seine Locals
--- nicht gegen Luas Grenze von 200 Locals im Hauptteil zaehlen.
-local TOP_BAR = {}
-do
--- Schamane: Blitzschlagschild als Balken im Player-Frame ueber der Health (wie der Manabalken
--- darunter: gleiche Dicke, 1 px Fuge, von der Klammer umschlossen). Der Platz dafuer (f.topExtra)
--- wird schon in CreateUnitFrame reserviert.
--- Blizzards includeSpellIDs greift bei HELPFUL auf mir selbst (unterstuetzbare Einheit).
 local LIGHTNING_SHIELD = {
     [192106] = true,                                          -- aktuelle ID
     [324] = true, [325] = true, [905] = true, [945] = true,   -- aeltere Raenge
     [8134] = true, [10431] = true, [10432] = true, [25469] = true,
     [25472] = true, [49280] = true, [49281] = true,
 }
-local LIGHTNING_ICON = "Interface\\Icons\\Spell_Nature_LightningShield"
 
--- Jaeger: oberer Balken zeigt den aktiven Aspekt, Farbe je Aspekt (voller Balken, Aspekte laufen nicht ab)
+local THORNS = {
+    [467] = true, [782] = true, [1075] = true, [8914] = true,  -- Raenge
+    [9756] = true, [9910] = true, [26992] = true, [53307] = true,
+    [305497] = true,                                           -- aktuelle ID (PvP-Talent)
+}
+
+-- { Zauber-IDs, Farbe } je Aspekt
 local HUNTER_ASPECTS = {
     { -- Falke (inkl. Drachenfalke): blau
         { [13165] = true, [14318] = true, [14319] = true, [14320] = true, [14321] = true,
           [14322] = true, [25296] = true, [27044] = true, [61846] = true, [61847] = true },
         { 0.25, 0.50, 0.95 },
     },
-    { -- Gepard: gelb
-        { [5118] = true, [186257] = true },
-        { 0.95, 0.80, 0.15 },
-    },
-    { -- Affe: braun
-        { [13163] = true },
-        { 0.55, 0.36, 0.18 },
-    },
+    { { [5118] = true, [186257] = true }, { 0.95, 0.80, 0.15 } }, -- Gepard: gelb
+    { { [13163] = true }, { 0.55, 0.36, 0.18 } },                 -- Affe: braun
 }
-local HAWK_ICON = "Interface\\Icons\\Spell_Nature_RavenForm"
 
--- Gemeinsamer Aufbau fuer den oberen Balken im Player-Frame (Platz reserviert CreateUnitFrame)
-local function CreateTopBar(f, testIcon, testValue)
+-- spells: Zauber-IDs (eine Gruppe) oder groups: { { IDs, Farbe }, ... } (je Gruppe ein Container)
+-- static: Aura ohne Laufzeit -> voller Balken; test: Icon und Wert fuer den Testmodus
+local CLASS_BARS = {
+    SHAMAN = { spells = LIGHTNING_SHIELD, color = MANA_COLOR, -- gleich wie der Manabalken darunter
+               test = { "Interface\\Icons\\Spell_Nature_LightningShield", 0.80 } },
+    DRUID  = { spells = THORNS, color = { 0.45, 0.70, 0.20 }, -- dorniges Gruen
+               test = { "Interface\\Icons\\Spell_Nature_Thorns", 0.80 } },
+    HUNTER = { groups = HUNTER_ASPECTS, static = true, color = HUNTER_ASPECTS[1][2], -- Testmodus: Falke
+               test = { "Interface\\Icons\\Spell_Nature_RavenForm", 1 } },
+}
+
+local function PlayerClassBar()
+    return CLASS_BARS[select(2, UnitClass("player"))]
+end
+
+local function HasClassBar()
+    return PlayerClassBar() ~= nil
+end
+
+local function CreateClassBar(f)
+    local def = PlayerClassBar()
+    if not def then return end
     f.dotFilter = "HELPFUL|PLAYER"
     f.dotMax = 1
     f.dotNoIcon = true
     f.dotInline = true
     f.dotH = PP_H
-    -- leerer Balken-Hintergrund, solange nichts aktiv ist (ueber f.bg, unter den Balken)
-    f.shieldBg = f:CreateTexture(nil, "BORDER")
-    f.shieldBg:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1)
-    f.shieldBg:SetPoint("TOPRIGHT", f, "TOPRIGHT", -1, -1)
-    f.shieldBg:SetHeight(PP_H)
-    f.shieldBg.slimRole = "top"
-    ShadeBarBg(f.shieldBg)
-    barBgs[#barBgs + 1] = f.shieldBg
-    f:RegisterUnitEvent("UNIT_AURA", "player") -- Aura an/aus -> Container neu befuellen
-    TEST.player.dots = { { testIcon, testValue } } -- Testmodus
-    CreateTestDots(f, 1)
-    f.dotMirrored = IsMirrored(f)
-    CreateNativeDots(f)
-    ApplyMirror(f)
-end
-
-local function CreateShieldBar(f)
-    f.dotCandidates = { includeSpellIDs = LIGHTNING_SHIELD }
-    f.dotColor = MANA_COLOR -- gleich wie der Manabalken darunter
-    CreateTopBar(f, LIGHTNING_ICON, 0.80)
-end
-
-local function CreateAspectBar(f)
-    f.dotStatic = true
-    f.dotGroups = {}
-    for i, a in ipairs(HUNTER_ASPECTS) do
-        f.dotGroups[i] = { { includeSpellIDs = a[1] }, a[2] }
+    f.dotStatic = def.static
+    f.dotColor = def.color
+    if def.groups then
+        f.dotGroups = {}
+        for i, g in ipairs(def.groups) do f.dotGroups[i] = { { includeSpellIDs = g[1] }, g[2] } end
+    else
+        f.dotCandidates = { includeSpellIDs = def.spells }
     end
-    f.dotColor = HUNTER_ASPECTS[1][2] -- Testmodus: Falke
-    CreateTopBar(f, HAWK_ICON, 1)
-end
-
--- Druide: Dornen als Balken mit Restlaufzeit (wie der Blitzschlagschild)
-local THORNS = {
-    [467] = true, [782] = true, [1075] = true, [8914] = true,  -- Raenge
-    [9756] = true, [9910] = true, [26992] = true, [53307] = true,
-    [305497] = true,                                           -- aktuelle ID (PvP-Talent)
-}
-local THORNS_ICON = "Interface\\Icons\\Spell_Nature_Thorns"
-local THORNS_COLOR = { 0.45, 0.70, 0.20 } -- dorniges Gruen
-
-local function CreateThornsBar(f)
-    f.dotCandidates = { includeSpellIDs = THORNS }
-    f.dotColor = THORNS_COLOR
-    CreateTopBar(f, THORNS_ICON, 0.80)
-end
-
-TOP_BAR.SHAMAN = CreateShieldBar
-TOP_BAR.HUNTER = CreateAspectBar
-TOP_BAR.DRUID = CreateThornsBar
-
+    AddTopBarBg(f) -- leerer Balken, solange die Aura nicht aktiv ist
+    f:RegisterUnitEvent("UNIT_AURA", "player") -- Aura an/aus -> Container neu befuellen
+    TEST.player.dots = { def.test }
+    CreateAuraBars(f, 1)
 end
 
 -- fuer die anderen Dateien
-ns.TOP_BAR = TOP_BAR
+ns.HasClassBar = HasClassBar
+ns.CreateClassBar = CreateClassBar

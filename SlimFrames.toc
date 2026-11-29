@@ -16,6 +16,5 @@ Layout.lua
 ClassBars.lua
 Mover.lua
 UnitFrame.lua
-MicroMenu.lua
 Config.lua
 Init.lua

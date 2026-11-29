@@ -1,7 +1,12 @@
--- SlimFrames: Schriften, Klammer-Formen und Balken-Texturen
+-- SlimFrames: Schriften, Klammer-Formen und Klinge-Texturen
+--   Schriften: FontList, FontPath, ApplyFonts (LibSharedMedia, falls vorhanden)
+--   Klammern:  CAP_STYLES (Ohne/Schmal), CapStyle, CAP_INSET, ApplyCapStyle, IsPartyUnit
+--   Balken:    RolePath(role) -> Textur, AddBarBg/AddTopBarBg/ShadeBarBg (dunkler Hintergrund)
 
 local ADDON, ns = ...
-local DB, FLAT, frames = ns.DB, ns.FLAT, ns.frames -- Core.lua
+local DB, frames, PP_H = ns.DB, ns.frames, ns.PP_H -- Core.lua
+
+local MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\Media\\"
 
 ------------------------------------------------------------------------
 -- Schriften (LibSharedMedia, falls ein anderes Addon es mitbringt)
@@ -48,72 +53,46 @@ local function ApplyFonts()
 end
 
 ------------------------------------------------------------------------
--- Balken-Texturen
-------------------------------------------------------------------------
-local MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\Media\\"
-
 -- Silberne Klammern links/rechts um jeden Frame.
--- Pro Form: Textur, Breite, wie weit sie nach aussen ragt (out) und ueber/unter
--- den Frame (over). Mit texR gibt es eine eigene rechte Textur (Licht bleibt oben
--- links), sonst wird die linke per TexCoord gespiegelt.
+-- tex: linke Textur (rechts per TexCoord gespiegelt), w: Breite, out: wie weit sie nach aussen
+-- ragt, over: wie weit ueber/unter den Frame, mid: Mitte der Stange ab Frame-Kante (Status-Punkt),
+-- slice: Anteil der Texturhoehe fuer oberes/unteres Ende (Fase); der Teil dazwischen ist gerade
+-- und darf beim Gruppenblock gestreckt werden.
+------------------------------------------------------------------------
 local CAP_STYLES = {
-    { name = "Ohne", out = 0, inset = 6, mid = 0 },
-    -- Stange mit Mittelgrat (faellt nach beiden Seiten ab), oben/unten 45° nach innen
-    -- geknickt; out = 4: Innenkante liegt direkt an der Frame-Kante (kein Spalt)
-    -- slice: Anteil der Texturhoehe, den oberes/unteres Ende einnehmen (Knick, Bogen,
-    -- Raute). Der Teil dazwischen ist gerade und darf beim Gruppenblock gestreckt werden.
-    { name = "Klinge", tex = "KlingeL", texR = "KlingeR", w = 10, out = 4, over = 2, inset = 6, slice = 0.22, mid = 1.5 },
-    { name = "Eckig", tex = "KlammerEckig", w = 8, out = 4, over = 2, inset = 6, slice = 0.16, mid = 2.5 },
-    { name = "Rund", tex = "Klammer", w = 8, out = 4, over = 2, inset = 6, slice = 0.22, mid = 2.5 },
-    -- Parierstange mit Rubin-Rauten an den Enden, mittig auf der Frame-Kante
-    -- wie bei einem Schwert (passt zur Balken-Textur "Klinge")
-    { name = "Parierstange", tex = "Parierstange", w = 10, out = 6, over = 3, inset = 6, slice = 0.30, mid = 1 },
-    -- schmale gerade Silberleiste direkt an der Frame-Kante, 1 px hoeher als die Balken;
-    -- DoT-, Cast- und Bedrohungsbalken wie bei allen Formen je Seite 6 px schmaler
-    { name = "Schmal", tex = "Schmal", w = 3, out = 3, over = 1, inset = 6, slice = 0.07, mid = 1.5 }, -- Fase oben/unten
+    { name = "Ohne", out = 0, mid = 0 },
+    -- schmale gerade Silberleiste direkt an der Frame-Kante, 1 px hoeher als die Balken
+    { name = "Schmal", tex = "Schmal", w = 3, out = 3, over = 1, slice = 0.07, mid = 1.5 },
 }
 
--- Formen, die es nicht mehr gibt -> Nachfolger (gespeicherte Auswahl)
-local CAP_RENAMED = { ["Parierstange +2"] = "Parierstange" }
+-- DoT-, Cast- und Bedrohungsbalken sind je Seite so viel schmaler als der Frame
+-- und liegen damit innerhalb der Klammer-Enden (bei jeder Form, auch "Ohne")
+local CAP_INSET = 6
 
 local function CapStyle()
-    local name = CAP_RENAMED[DB.capStyle] or DB.capStyle
     for _, s in ipairs(CAP_STYLES) do
-        if s.name == name then return s end
+        if s.name == DB.capStyle then return s end
     end
-    return CAP_STYLES[2] -- Klinge (Standard)
+    return CAP_STYLES[2] -- Schmal (Standard; auch fuer gespeicherte, gestrichene Formen)
 end
 
--- Klassen-Icons ruecken nach aussen, so weit die Klammer ragt ("Ohne" = 0)
-local function CapOffset()
-    return CapStyle().out
-end
-
--- So weit greifen die Klammer-Enden auf den Frame; DoT-, Cast- und Bedrohungsbalken
--- werden um diesen Wert je Seite schmaler, damit sie innerhalb der Klammer liegen
-local function CapInset()
-    return CapStyle().inset or 0
-end
-
--- Gruppenframes bekommen keine eigenen Klammern, sondern eine gemeinsame um den Block
+-- Gruppenframes bekommen keine eigenen Klammern, sondern eine gemeinsame um den Block (Party.lua)
 local function IsPartyUnit(unit)
     return unit:find("^party") ~= nil
 end
 
--- Form auf einen Frame anwenden (Textur, Groesse, Position beider Klammern)
+-- Form auf einen Frame anwenden (Textur, Groesse, Position beider Klammern).
+-- Nur die Klammer-Texturen ein-/ausblenden, nicht f.caps: daran haengen auch Zielmarkierung,
+-- Krone und PvP-Wappen (Markers.lua), die immer sichtbar bleiben muessen.
 local function ApplyCapStyle(f)
     local s = CapStyle()
-    f.caps:SetShown(s.tex ~= nil and not IsPartyUnit(f.unit))
-    if not s.tex or IsPartyUnit(f.unit) then return end
+    local show = s.tex ~= nil and not IsPartyUnit(f.unit)
     local l, r = f.caps.left, f.caps.right
+    l:SetShown(show); r:SetShown(show)
+    if not show then return end
     l:SetTexture(MEDIA .. s.tex)
-    if s.texR then
-        r:SetTexture(MEDIA .. s.texR)
-        r:SetTexCoord(0, 1, 0, 1)
-    else
-        r:SetTexture(MEDIA .. s.tex)
-        r:SetTexCoord(1, 0, 0, 1) -- gespiegelt
-    end
+    r:SetTexture(MEDIA .. s.tex)
+    r:SetTexCoord(1, 0, 0, 1) -- gespiegelt
     l:SetWidth(s.w); r:SetWidth(s.w)
     l:ClearAllPoints(); r:ClearAllPoints()
     l:SetPoint("TOPLEFT", f, "TOPLEFT", -s.out, s.over)
@@ -122,45 +101,13 @@ local function ApplyCapStyle(f)
     r:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", s.out, -s.over)
 end
 
--- Feste Auswahl. Kante/Kante stark sind eigene Graustufen-Texturen (Media\*.tga),
--- die Balkenfarbe wird darueber gelegt.
-local BARS = {
-    { "Flach", FLAT },
-    { "Kante", MEDIA .. "Kante" },
-    { "Kante stark", MEDIA .. "KanteStark" },
-    { "Klinge", MEDIA .. "Klinge" }, -- Kanten wie Kante stark, dazwischen konkave Rinne (Standard)
-    { "Blizzard", "Interface\\TargetingFrame\\UI-StatusBar" },
-}
-
-local function BarList()
-    local list = {}
-    for _, e in ipairs(BARS) do list[#list + 1] = e[1] end
-    return list
-end
-
--- Unbekannte/alte Namen fallen auf "Flach" zurueck
-local BAR_RENAMED = { Sword = "Klinge" } -- alte gespeicherte Namen
-
-local function BarPath(name)
-    name = BAR_RENAMED[name] or name
-    for _, e in ipairs(BARS) do
-        if e[1] == name then return e[2] end
-    end
-    return FLAT
-end
-
--- "Klinge": der Frame ist eine Klinge. Oberer Balken (Blitzschlagschild/Aspekt/Bedrohung) =
--- obere Schneide (hell), Health = Kehle, Mana = untere Schneide (dunkel); ohne Fugen dazwischen.
--- Cast-, DoT- und Gruppenbalken nutzen weiter die normale Klinge-Textur.
-local function BladeMode()
-    return (BAR_RENAMED[DB.barTexture] or DB.barTexture) == "Klinge"
-end
-
--- Fuge zwischen den Balken eines Frames (Klinge: keine)
-local function BarGap()
-    return BladeMode() and 0 or 1
-end
-
+------------------------------------------------------------------------
+-- Balken: immer "Klinge" - der Frame ist eine Klinge. Oberer Balken
+-- (Blitzschlagschild/Aspekt/Dornen/Bedrohung) = obere Schneide (hell), Health = Kehle,
+-- Mana = untere Schneide (dunkel); ohne Fugen dazwischen. Die Balkenfarbe wird darueber gelegt.
+-- Cast- und DoT-Balken (ohne Rolle) nutzen die Klinge-Textur mit Kanten und Rinne.
+------------------------------------------------------------------------
+local BLADE = MEDIA .. "Klinge"
 local BLADE_TEX = {
     top = MEDIA .. "KlingeOben",
     hp = MEDIA .. "KlingeKehle",
@@ -168,18 +115,15 @@ local BLADE_TEX = {
     pp = MEDIA .. "KlingeUnten",
 }
 
--- Textur fuer einen Balken mit Rolle (top/hp/hpEdge/pp); ohne Rolle die gewaehlte Textur
+-- Textur fuer einen Balken mit Rolle (top/hp/hpEdge/pp); ohne Rolle die normale Klinge
 local function RolePath(role)
-    if role and BladeMode() then return BLADE_TEX[role] end
-    return BarPath(DB.barTexture)
+    return role and BLADE_TEX[role] or BLADE
 end
 
 -- Leerer Teil der Balken: dieselbe Textur wie der Balken (gleiche Schattierung), nur dunkel.
--- Alle Hintergruende werden gemerkt, damit ein Texturwechsel sie mitnimmt.
+-- tex.slimRole: Rolle des Balkens (siehe RolePath); Layout.lua wechselt hp/hpEdge.
 local BAR_BG_COLOR = { 0.13, 0.13, 0.15, 0.95 } -- sehr dunkel, Woelbung nur noch zu ahnen
-local barBgs = {}
 
--- tex.slimRole: Rolle des Balkens im Klinge-Modus (siehe RolePath)
 local function ShadeBarBg(tex)
     tex:SetTexture((RolePath(tex.slimRole)))
     tex:SetVertexColor(BAR_BG_COLOR[1], BAR_BG_COLOR[2], BAR_BG_COLOR[3], BAR_BG_COLOR[4])
@@ -190,27 +134,32 @@ local function AddBarBg(bar, role)
     tex:SetAllPoints()
     tex.slimRole = role
     ShadeBarBg(tex)
-    barBgs[#barBgs + 1] = tex
+    return tex
+end
+
+-- Leerer oberer Balken im Frame (ueber f.bg, unter dem Balken), sichtbar solange nichts aktiv ist.
+-- Gleiche Lage wie der obere Balken: im 1-px-Rand oben, so dick wie der Manabalken.
+local function AddTopBarBg(f)
+    local tex = f:CreateTexture(nil, "BORDER")
+    tex:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1)
+    tex:SetPoint("TOPRIGHT", f, "TOPRIGHT", -1, -1)
+    tex:SetHeight(PP_H)
+    tex.slimRole = "top"
+    ShadeBarBg(tex)
     return tex
 end
 
 -- fuer die anderen Dateien
-ns.CapStyle = CapStyle
 ns.MEDIA = MEDIA
-ns.AddBarBg = AddBarBg
-ns.CapInset = CapInset
-ns.RolePath = RolePath
-ns.ApplyCapStyle = ApplyCapStyle
-ns.ApplyFonts = ApplyFonts
-ns.BAR_RENAMED = BAR_RENAMED
-ns.barBgs = barBgs
-ns.BarList = BarList
-ns.BarPath = BarPath
-ns.CAP_STYLES = CAP_STYLES
 ns.FontList = FontList
 ns.FontPath = FontPath
-ns.ShadeBarBg = ShadeBarBg
-ns.BarGap = BarGap
-ns.BladeMode = BladeMode
-ns.CapOffset = CapOffset
+ns.ApplyFonts = ApplyFonts
+ns.CAP_STYLES = CAP_STYLES
+ns.CAP_INSET = CAP_INSET
+ns.CapStyle = CapStyle
 ns.IsPartyUnit = IsPartyUnit
+ns.ApplyCapStyle = ApplyCapStyle
+ns.RolePath = RolePath
+ns.ShadeBarBg = ShadeBarBg
+ns.AddBarBg = AddBarBg
+ns.AddTopBarBg = AddTopBarBg

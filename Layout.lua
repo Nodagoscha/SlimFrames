@@ -1,15 +1,18 @@
 -- SlimFrames: Spiegeln, Groesse und Position der Frames
+--   ApplyMirror(f): Fuellrichtung, Texte, Klassen-Icon, Markierungen, Testbalken je nach Seite
+--   ApplyLayout(f): Groesse, Balken-Lage/-Texturen, Position; ApplyAll: alle Frames (nicht im Kampf)
+--   CreateAuraBars(f): Aura-Balken anlegen (My-DoTs am Target, Klassenleiste am Player)
 
 local ADDON, ns = ...
 local S = ns.state
 local DB, frames, FrameWidth, HP_H, LAYOUT, PARTY_GAP, PP_H = ns.DB, ns.frames, ns.FrameWidth, ns.HP_H, ns.LAYOUT, ns.PARTY_GAP, ns.PP_H -- Core.lua
-local BarGap, BladeMode, CapInset, CapOffset, RolePath, ShadeBarBg = ns.BarGap, ns.BladeMode, ns.CapInset, ns.CapOffset, ns.RolePath, ns.ShadeBarBg -- Media.lua
-local PlaceHappiness = ns.PlaceHappiness -- Markers.lua
+local CAP_INSET, CapStyle, RolePath, ShadeBarBg = ns.CAP_INSET, ns.CapStyle, ns.RolePath, ns.ShadeBarBg -- Media.lua
+local PlaceMarkers = ns.PlaceMarkers -- Markers.lua
 local AnchorCastGlint = ns.AnchorCastGlint -- Bars.lua
-local CreateNativeDots, CreateTestDots, DOT_GAP, DOT_H, LayoutNativeDots = ns.CreateNativeDots, ns.CreateTestDots, ns.DOT_GAP, ns.DOT_H, ns.LayoutNativeDots -- Dots.lua
+local CreateNativeDots, CreateTestDots, LayoutNativeDots, PlaceTestDots = ns.CreateNativeDots, ns.CreateTestDots, ns.LayoutNativeDots, ns.PlaceTestDots -- Dots.lua
 
 ------------------------------------------------------------------------
--- Spiegeln: Frames auf der rechten Bildschirmhaelfte laufen von rechts nach links
+-- Spiegeln (Option): Frames auf der rechten Bildschirmhaelfte laufen von rechts nach links
 -- (Balken fuellen nach links, HP-Text links, Klassen-Icon rechts, DoT-Icons rechts)
 ------------------------------------------------------------------------
 local function OnRightHalf(f)
@@ -27,147 +30,93 @@ local function ApplyMirror(f)
     f.mirrored = m
     f.hp:SetReverseFill(m)
     f.pp:SetReverseFill(m)
-    local inset = CapInset()
-    if f.cast and f.cast.isGlint then
+    if f.threat then f.threat:SetReverseFill(m) end
+    if f.cast then
         f.cast:SetReverseFill(m)
-        AnchorCastGlint(f, m)
-    elseif f.cast then
-        f.cast:SetReverseFill(m)
-        f.cast:ClearAllPoints()
-        f.cast:SetPoint("TOPLEFT", f, "BOTTOMLEFT", inset, -2)
-        f.cast:SetPoint("TOPRIGHT", f, "BOTTOMRIGHT", -inset, -2)
+        if f.cast.isGlint then
+            AnchorCastGlint(f, m)
+        else
+            -- Zauberbalken unter dem Frame, innerhalb der Klammer-Enden
+            f.cast:ClearAllPoints()
+            f.cast:SetPoint("TOPLEFT", f, "BOTTOMLEFT", CAP_INSET, -2)
+            f.cast:SetPoint("TOPRIGHT", f, "BOTTOMRIGHT", -CAP_INSET, -2)
+        end
     end
-    -- Texte mittig in der sichtbaren Kehle: hat die Health ihre eigene obere Schneide (Klinge ohne
-    -- oberen Balken), liegt die Kehle PP_H/2 tiefer als die Mitte des Health-Balkens
+    -- HP-Text und Name auf gegenueberliegenden Seiten, senkrecht mittig in der Kehle (f.textY)
     local ty = f.textY or 0
     f.hpText:ClearAllPoints()
     if m then f.hpText:SetPoint("LEFT", 4, ty) else f.hpText:SetPoint("RIGHT", -4, ty) end
-    -- Name auf der anderen Seite als der HP-Text; Platz fuer den HP-Text freihalten
-    local gap = f.hpText:IsShown() and 40 or 4
+    local gap = f.hpText:IsShown() and 40 or 4 -- Platz fuer den HP-Text freihalten
     f.name:ClearAllPoints()
     if m then
         f.name:SetPoint("RIGHT", -4, ty); f.name:SetPoint("LEFT", gap, ty); f.name:SetJustifyH("RIGHT")
     else
         f.name:SetPoint("LEFT", 4, ty); f.name:SetPoint("RIGHT", -gap, ty); f.name:SetJustifyH("LEFT")
     end
+    -- Klassen-Icon aussen neben der Klammer
+    local out = CapStyle().out
     f.classIcon:ClearAllPoints()
     if m then
-        f.classIcon:SetPoint("LEFT", f, "RIGHT", 2 + CapOffset(), 0)
+        f.classIcon:SetPoint("LEFT", f, "RIGHT", 2 + out, 0)
     else
-        f.classIcon:SetPoint("RIGHT", f, "LEFT", -2 - CapOffset(), 0)
+        f.classIcon:SetPoint("RIGHT", f, "LEFT", -2 - out, 0)
     end
-    -- DoT-Stapel ueber dem Frame (die Bedrohung liegt im Frame ueber der Health).
-    -- Alle Balken innerhalb der Klammer-Enden, Icon (nur DoTs) aussen davor (gespiegelt: dahinter).
-    local function place(bar, slot)
-        local y = DOT_GAP + slot * (DOT_H + DOT_GAP)
-        bar:ClearAllPoints()
-        bar:SetPoint("BOTTOMLEFT", f, "TOPLEFT", inset, y)
-        bar:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", -inset, y)
-        if bar.icon then
-            bar.icon:ClearAllPoints()
-            if m then
-                bar.icon:SetPoint("LEFT", bar, "RIGHT", DOT_GAP, 0)
-            else
-                bar.icon:SetPoint("RIGHT", bar, "LEFT", -DOT_GAP, 0)
-            end
-        end
-        bar:SetReverseFill(m)
-    end
-    if f.threat then f.threat:SetReverseFill(m) end
-    if f.happy then PlaceHappiness(f) end
-    -- Zielmarkierung aussen neben der Klammer (von der Bildschirmmitte weg)
-    if f.raidIcon then
-        f.raidIcon:ClearAllPoints()
-        if OnRightHalf(f) then
-            f.raidIcon:SetPoint("LEFT", f, "RIGHT", CapOffset() + 3, 0)
-        else
-            f.raidIcon:SetPoint("RIGHT", f, "LEFT", -CapOffset() - 3, 0)
-        end
-    end
-    -- Krone mittig auf der oberen Kante, auf der Seite des Namens
-    if f.leader then
-        f.leader:ClearAllPoints()
-        if m then
-            f.leader:SetPoint("CENTER", f, "TOPRIGHT", -14, 0)
-        else
-            f.leader:SetPoint("CENTER", f, "TOPLEFT", 14, 0)
-        end
-    end
-    -- PvP-Wappen auf der oberen Kante, gegenueber der Krone
-    if f.pvp then
-        f.pvp:ClearAllPoints()
-        if m then
-            f.pvp:SetPoint("CENTER", f, "TOPLEFT", 14, 0)
-        else
-            f.pvp:SetPoint("CENTER", f, "TOPRIGHT", -14, 0)
-        end
-    end
-    if f.dots and f.dotInline then
-        for _, bar in ipairs(f.dots) do
-            bar:ClearAllPoints()
-            bar:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1)
-            bar:SetPoint("TOPRIGHT", f, "TOPRIGHT", -1, -1)
-            bar:SetReverseFill(m)
-        end
-    elseif f.dots then
-        for i, bar in ipairs(f.dots) do place(bar, i - 1) end
-    end
+    PlaceMarkers(f, m, OnRightHalf(f))
+    if f.dots then PlaceTestDots(f, m) end
 end
 
 local function ApplyMirrorAll()
     for _, f in pairs(frames) do ApplyMirror(f) end
 end
 
--- Erst aufrufen, wenn der Target-Frame positioniert ist (Spiegelung haengt von der Position ab)
-local function CreateDots(f)
-    CreateTestDots(f)
+-- Aura-Balken anlegen (Felder f.dot* vorher setzen, siehe Dots.lua). Erst aufrufen, wenn der
+-- Frame positioniert ist: die Spiegelung haengt von der Position ab und ist danach fest.
+local function CreateAuraBars(f, testCount)
+    CreateTestDots(f, testCount)
     f.dotMirrored = IsMirrored(f)
     CreateNativeDots(f)
     ApplyMirror(f)
 end
 
 ------------------------------------------------------------------------
--- Frames bauen
+-- Groesse und Position. Balken von oben: [oberer Balken PP_H] Health HP_H, Mana PP_H,
+-- ohne Fugen, im 1-px-Rand. Oberer Balken = Klassenleiste (Player) bzw. Bedrohung (Target).
 ------------------------------------------------------------------------
--- Texturen von Health/Mana/oberem Balken nach Rolle (Klinge-Modus); nach einem Wechsel
--- neu einfaerben, weil SetStatusBarTexture die Farbe zuruecksetzt
+-- Health-Textur: mit oberem Balken die Kehle, ohne eine Kehle mit eigener oberer Schneide.
+-- SetStatusBarTexture setzt die Farbe zurueck, deshalb danach Update (neu einfaerben).
 local function ApplyFrameTextures(f, hasTop)
     local hpRole = hasTop and "hp" or "hpEdge"
-    local hpTex, ppTex, topTex = RolePath(hpRole), RolePath("pp"), RolePath("top")
-    if f.slimTex == hpTex .. ppTex .. topTex then return end
-    f.slimTex = hpTex .. ppTex .. topTex
-    f.hp:SetStatusBarTexture(hpTex)
+    if f.hpRole == hpRole then return end
+    f.hpRole = hpRole
+    f.hp:SetStatusBarTexture(RolePath(hpRole))
     f.hp.bg.slimRole = hpRole
     ShadeBarBg(f.hp.bg)
-    f.pp:SetStatusBarTexture(ppTex)
-    if f.threat then f.threat:SetStatusBarTexture(topTex) end
+    f.pp:SetStatusBarTexture(RolePath("pp"))
+    if f.threat then f.threat:SetStatusBarTexture(RolePath("top")) end
     ns.Update(f)
 end
 
 local function ApplyLayout(f)
     local cfg = LAYOUT[f.unit]
     f:SetScale(DB.scale)
-    -- Oberer Balken: Schamane/Jaeger immer, Target nur mit Bedrohungs-Option
-    if f.threat then f.threatBg:SetShown(DB.threat) end
-    local hasTop = f.hasTopBar or (f.threat ~= nil and DB.threat)
-    local gap = BarGap()
-    f.topExtra = hasTop and (PP_H + gap) or 0
-    local top = -1 - f.topExtra
+    local hasTop = f.hasTopBar or f.threat ~= nil
+    f.topExtra = hasTop and PP_H or 0
     f.hp:ClearAllPoints()
-    f.hp:SetPoint("TOPLEFT", 1, top)
-    f.hp:SetPoint("TOPRIGHT", -1, top)
+    f.hp:SetPoint("TOPLEFT", 1, -1 - f.topExtra)
+    f.hp:SetPoint("TOPRIGHT", -1, -1 - f.topExtra)
     f.pp:ClearAllPoints()
-    f.pp:SetPoint("TOPLEFT", f.hp, "BOTTOMLEFT", 0, -gap)
-    f.pp:SetPoint("TOPRIGHT", f.hp, "BOTTOMRIGHT", 0, -gap)
+    f.pp:SetPoint("TOPLEFT", f.hp, "BOTTOMLEFT")
+    f.pp:SetPoint("TOPRIGHT", f.hp, "BOTTOMRIGHT")
     ApplyFrameTextures(f, hasTop)
-    f.textY = (BladeMode() and not hasTop) and -PP_H / 2 or 0 -- Texte in die Mitte der Kehle (ApplyMirror)
-    f:SetSize(FrameWidth(f.unit), HP_H + PP_H + 2 + gap + f.topExtra)
+    -- ohne oberen Balken liegt die sichtbare Kehle PP_H/2 tiefer (eigene obere Schneide)
+    f.textY = hasTop and 0 or -PP_H / 2
+    f:SetSize(FrameWidth(f.unit), HP_H + PP_H + 2 + f.topExtra)
     f:ClearAllPoints()
     if cfg.below then
         f:SetPoint("TOPLEFT", frames[cfg.below], "BOTTOMLEFT", 0, -PARTY_GAP)
         return
     end
-    local p = DB.pos and DB.pos[f.unit] or cfg.pos
+    local p = DB.pos[f.unit] or cfg.pos
     f:SetPoint(p[1], UIParent, p[2], p[3], p[4])
     if f.dotContainer then pcall(LayoutNativeDots, f) end
 end
@@ -180,8 +129,8 @@ local function ApplyAll()
 end
 
 -- fuer die anderen Dateien
-ns.ApplyAll = ApplyAll
-ns.CreateDots = CreateDots
-ns.ApplyMirrorAll = ApplyMirrorAll
-ns.ApplyMirror = ApplyMirror
 ns.IsMirrored = IsMirrored
+ns.ApplyMirror = ApplyMirror
+ns.ApplyMirrorAll = ApplyMirrorAll
+ns.CreateAuraBars = CreateAuraBars
+ns.ApplyAll = ApplyAll

@@ -1,4 +1,8 @@
--- SlimFrames: Balken-Inhalte: Zauber-Reflex, Leben, Ressource, Bedrohung, Farben und Klassen-Icon
+-- SlimFrames: Balken-Inhalte (Live-Werte)
+--   Zauber: CreateCastGlint (Player: Reflex an den Schneiden), AnchorCastGlint, UpdateCast
+--   UpdateHealth, UpdatePower, UpdateIdentity (Farben, Name, Klassen-Icon)
+--   Bedrohung: UpdateThreat, PaintThreat
+--   Klassen-Icon: UnitClassToken, SetClassIcon (nur Gruppenframes)
 
 local ADDON, ns = ...
 local DB, FLAT, HealthColor, PowerColor = ns.DB, ns.FLAT, ns.HealthColor, ns.PowerColor -- Core.lua
@@ -6,16 +10,18 @@ local IsPartyUnit = ns.IsPartyUnit -- Media.lua
 
 ------------------------------------------------------------------------
 -- Player-Cast als Reflex an den Schneiden: unsichtbarer Timer-Balken ueber allen Balken des
--- Frames; im 1-px-Rand direkt ueber dem obersten und unter dem untersten Balken haengt ein 60-px-Schweif (transparent -> weiss) an der Spitze
--- der Fuellung. Die Spitze folgt der Fuellung nur ueber Anker, es wird nichts verrechnet.
--- Der Clip-Rahmen schneidet den Schweif am Frame-Rand ab (Cast-Beginn).
+-- Frames; im 1-px-Rand direkt ueber dem obersten und unter dem untersten Balken haengt ein
+-- 60-px-Schweif (transparent -> weiss) an der Spitze der Fuellung. Die Spitze folgt der
+-- Fuellung nur ueber Anker, es wird nichts verrechnet. Der Clip-Rahmen schneidet den Schweif
+-- am Frame-Rand ab (Cast-Beginn). Target/Focus haben einen normalen Balken (UnitFrame.lua).
 ------------------------------------------------------------------------
 local GLINT_LEN = 60
 
+-- m = gespiegelt: Fuellung waechst nach links, Schweif zeigt nach rechts
 local function AnchorCastGlint(f, m)
     local fill = f.cast:GetStatusBarTexture()
     local clear, white = CreateColor(1, 1, 1, 0), CreateColor(1, 1, 1, 1)
-    local side = m and "LEFT" or "RIGHT" -- gespiegelt waechst die Fuellung nach links
+    local side = m and "LEFT" or "RIGHT"
     for i, g in ipairs(f.cast.glints) do
         local v = i == 1 and "TOP" or "BOTTOM"
         g:ClearAllPoints()
@@ -46,17 +52,16 @@ local function CreateCastGlint(f)
     f.cast:Hide()
 end
 
-------------------------------------------------------------------------
--- Update
-------------------------------------------------------------------------
+-- Cast laeuft vorwaerts, kanalisierte Zauber rueckwaerts; Dauer-Objekte direkt an die StatusBar
 local function UpdateCastRaw(f, u)
+    local dirs = Enum.StatusBarTimerDirection
     local dur, dir
     if UnitCastingDuration then dur = UnitCastingDuration(u) end
     if dur then
-        dir = Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.ElapsedTime
+        dir = dirs and dirs.ElapsedTime
     elseif UnitChannelDuration then
         dur = UnitChannelDuration(u)
-        dir = Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.RemainingTime
+        dir = dirs and dirs.RemainingTime
     end
     if dur and f.cast.SetTimerDuration then
         f.cast:SetTimerDuration(dur, Enum.StatusBarInterpolation and Enum.StatusBarInterpolation.Immediate, dir)
@@ -71,6 +76,9 @@ local function UpdateCast(f)
     if not pcall(UpdateCastRaw, f, f.unit) then f.cast:Hide() end
 end
 
+------------------------------------------------------------------------
+-- Leben und Ressource (Werte koennen secret sein: nur weiterreichen, in pcall)
+------------------------------------------------------------------------
 local function SetHealthRaw(f, u)
     f.hp:SetMinMaxValues(0, UnitHealthMax(u))
     f.hp:SetValue(UnitHealth(u))
@@ -96,11 +104,10 @@ local function UpdatePower(f)
 end
 
 ------------------------------------------------------------------------
--- Bedrohung: meine skalierte Bedrohung am Ziel (100 % = ich habe Aggro).
--- Normale Gegner liefern Zahlen, Bosse secret values: die werden nie verglichen,
--- sondern direkt an die StatusBar gereicht (SetValue nimmt secret values).
+-- Bedrohung: meine skalierte Bedrohung am Ziel (100 % = ich habe Aggro), als oberer Balken
+-- im Target-Frame. Normale Gegner liefern Zahlen, Bosse secret values: die werden nie
+-- verglichen, sondern direkt an die StatusBar gereicht (SetValue nimmt secret values).
 ------------------------------------------------------------------------
--- Der Balken sitzt wie ein DoT im DoT-Stapel (unterste Position, gleiche Groesse/Abstaende).
 local THREAT_COLORS = {
     [0] = { 0.65, 0.65, 0.65 }, -- auf der Liste, unter dem Tank (hell genug fuer Kontrast)
     [1] = { 0.85, 0.70, 0.15 }, -- mehr als der Tank, aber keine Aggro
@@ -120,8 +127,7 @@ local function UpdateThreatRaw(f)
     local _, status, scaled = UnitDetailedThreatSituation("player", "target")
     if issecretvalue and issecretvalue(status) then status = nil end
     if issecretvalue and issecretvalue(scaled) then
-        -- secret (Boss): nicht vergleichen, nur weiterreichen
-        PaintThreat(t, scaled, status)
+        PaintThreat(t, scaled, status) -- secret (Boss): nicht vergleichen, nur weiterreichen
         return
     end
     if type(scaled) ~= "number" or scaled <= 0 then t:Hide() return end
@@ -131,28 +137,13 @@ end
 local function UpdateThreat(f)
     local t = f.threat
     if not t then return end
-    if not DB.threat or not UnitExists("target") then t:Hide() return end
+    if not UnitExists("target") then t:Hide() return end
     if not pcall(UpdateThreatRaw, f) then t:Hide() end
 end
 
-local SetClassIcon, UnitClassToken -- weiter unten definiert
-
--- Farben + Klassen-Icon: aendert sich nur bei Zielwechsel, Fraktion, Ressourcenart
-local function UpdateIdentity(f)
-    local u = f.unit
-    f.hp:SetStatusBarColor(HealthColor(u))
-    f.pp:SetStatusBarColor(PowerColor(u))
-    SetClassIcon(f, UnitClassToken(u))
-    local n = UnitName(u)
-    f.name:SetText(n)
-    f.name:SetShown(DB.names)
-end
-
 ------------------------------------------------------------------------
--- Klassen-Icon links vor dem Frame (nur Spieler)
+-- Klassen-Icon vor dem Frame (Option, nur Gruppenframes): ClassIcon_*, Rand per TexCoord weg
 ------------------------------------------------------------------------
--- quadratische Klassen-Icons (Interface\Icons\ClassIcon_*), Rand per TexCoord abgeschnitten
-
 local CLASS_ICON_NAMES = {
     WARRIOR = "Warrior", PALADIN = "Paladin", HUNTER = "Hunter", ROGUE = "Rogue",
     PRIEST = "Priest", SHAMAN = "Shaman", MAGE = "Mage", WARLOCK = "Warlock",
@@ -168,14 +159,13 @@ local function UnitClassTokenRaw(u)
 end
 
 -- Klassen-Token oder nil (NPC, unbekannt oder secret)
-function UnitClassToken(u)
+local function UnitClassToken(u)
     local ok, class = pcall(UnitClassTokenRaw, u)
     return ok and class or nil
 end
 
-function SetClassIcon(f, class)
+local function SetClassIcon(f, class)
     local tex = f.classIcon
-    -- Klassen-Icon nur an den Gruppenframes
     local name = IsPartyUnit(f.unit) and DB.classIcon and class and CLASS_ICON_NAMES[class]
     if not name then tex:Hide() return end
     tex:SetTexture("Interface\\Icons\\ClassIcon_" .. name)
@@ -183,14 +173,24 @@ function SetClassIcon(f, class)
     tex:Show()
 end
 
+-- Farben, Name und Klassen-Icon: aendern sich nur bei Zielwechsel, Fraktion, Ressourcenart
+local function UpdateIdentity(f)
+    local u = f.unit
+    f.hp:SetStatusBarColor(HealthColor(u))
+    f.pp:SetStatusBarColor(PowerColor(u))
+    SetClassIcon(f, UnitClassToken(u))
+    f.name:SetText(UnitName(u))
+    f.name:SetShown(DB.names)
+end
+
 -- fuer die anderen Dateien
-ns.UpdateThreat = UpdateThreat
-ns.AnchorCastGlint = AnchorCastGlint
 ns.CreateCastGlint = CreateCastGlint
-ns.PaintThreat = PaintThreat
-ns.SetClassIcon = SetClassIcon
-ns.UnitClassToken = UnitClassToken
+ns.AnchorCastGlint = AnchorCastGlint
 ns.UpdateCast = UpdateCast
 ns.UpdateHealth = UpdateHealth
-ns.UpdateIdentity = UpdateIdentity
 ns.UpdatePower = UpdatePower
+ns.PaintThreat = PaintThreat
+ns.UpdateThreat = UpdateThreat
+ns.UnitClassToken = UnitClassToken
+ns.SetClassIcon = SetClassIcon
+ns.UpdateIdentity = UpdateIdentity

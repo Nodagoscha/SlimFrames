@@ -1,38 +1,33 @@
--- SlimFrames: Markierungen: Zufriedenheit/Kampf-Punkt, Zielmarkierung, Gruppenleiter-Krone, PvP-Wappen
+-- SlimFrames: Markierungen am Frame
+--   Status-Punkt (f.happy) auf der rechten Klammer: Pet = Zufriedenheit, Player = Kampf/Erholung
+--   Symbole auf f.caps (ueber Balken und Klammer): Zielmarkierung (Target), Krone (Player/Gruppe),
+--   PvP-Wappen (Player). PlaceMarkers setzt alle Positionen (aufgerufen von ApplyMirror).
 
 local ADDON, ns = ...
 local UpdatePlayerVisibility = ns.UpdatePlayerVisibility -- Core.lua
 local CapStyle, MEDIA = ns.CapStyle, ns.MEDIA -- Media.lua
 
-------------------------------------------------------------------------
--- Zufriedenheit des Jaeger-Begleiters (WoW Forever: C_PetInfo.GetPetHappiness).
--- Runder Punkt mittig auf der rechten Klammer des Pet-Frames (gespiegelt: links).
-------------------------------------------------------------------------
-local HAPPINESS = {
-    [1] = { label = "Ungluecklich", dmg = 75,  color = { 0.90, 0.15, 0.12 } },
-    [2] = { label = "Zufrieden",    dmg = 100, color = { 0.95, 0.80, 0.15 } },
-    [3] = { label = "Gluecklich",   dmg = 125, color = { 0.18, 0.68, 0.24 } },
-}
+-- Symbol-Textur auf f.caps anlegen, versteckt
+local function CreateIcon(f, size, tex)
+    local t = f.caps:CreateTexture(nil, "OVERLAY")
+    t:SetSize(size, size)
+    if tex then t:SetTexture(tex) end
+    t:Hide()
+    return t
+end
+
 ------------------------------------------------------------------------
 -- Zielmarkierung (Totenkopf, Kreuz, ...) am Target-Frame. Der Index kann im Kampf
 -- geheim sein; SetRaidTargetIconTexture nimmt ihn trotzdem an (wie Blizzard/MSUF).
 ------------------------------------------------------------------------
-local RAID_ICON_SIZE = 18
-local RAID_ICON_TEX = "Interface\\TargetingFrame\\UI-RaidTargetingIcons"
-
 local function CreateRaidIcon(f)
-    local t = f.caps:CreateTexture(nil, "OVERLAY") -- ueber Balken und Klammer
-    t:SetSize(RAID_ICON_SIZE, RAID_ICON_SIZE)
-    t:SetTexture(RAID_ICON_TEX)
-    t:Hide()
-    f.raidIcon = t
+    f.raidIcon = CreateIcon(f, 18, "Interface\\TargetingFrame\\UI-RaidTargetingIcons")
 end
 
 local function ShowRaidIcon(f, index)
-    local t = f.raidIcon
-    if index == nil then t:Hide() return end
-    SetRaidTargetIconTexture(t, index)
-    t:Show()
+    if index == nil then f.raidIcon:Hide() return end
+    SetRaidTargetIconTexture(f.raidIcon, index)
+    f.raidIcon:Show()
 end
 
 local function UpdateRaidIcon(f)
@@ -46,15 +41,11 @@ local function UpdateRaidIcon(f)
     ShowRaidIcon(f, index)
 end
 
--- Gruppenleiter: Krone auf der oberen Kante des Frames, auf der Namensseite (ApplyMirror)
-local LEADER_TEX, LEADER_SIZE = "Interface\\GroupFrame\\UI-Group-LeaderIcon", 12
-
+------------------------------------------------------------------------
+-- Gruppenleiter: Krone auf der oberen Kante, auf der Namensseite
+------------------------------------------------------------------------
 local function CreateLeaderIcon(f)
-    local t = f.caps:CreateTexture(nil, "OVERLAY") -- ueber Balken und Klammer
-    t:SetSize(LEADER_SIZE, LEADER_SIZE)
-    t:SetTexture(LEADER_TEX)
-    t:Hide()
-    f.leader = t
+    f.leader = CreateIcon(f, 12, "Interface\\GroupFrame\\UI-Group-LeaderIcon")
 end
 
 local function UpdateLeaderIcon(f)
@@ -63,31 +54,30 @@ local function UpdateLeaderIcon(f)
     f.leader:SetShown(ok and true or false)
 end
 
+------------------------------------------------------------------------
 -- PvP-Markierung (nur Player): Fraktionswappen auf der oberen Kante, gegenueber der Krone.
 -- Frei-fuer-alle hat Vorrang vor der normalen Markierung.
-local PvP = { SIZE = 18 }
-PvP.TEX = {
+------------------------------------------------------------------------
+local PVP_TEX = {
     FFA      = "Interface\\TargetingFrame\\UI-PVP-FFA",
     Horde    = "Interface\\TargetingFrame\\UI-PVP-Horde",
     Alliance = "Interface\\TargetingFrame\\UI-PVP-Alliance",
 }
 
-function PvP.Create(f)
-    local t = f.caps:CreateTexture(nil, "OVERLAY")
-    t:SetSize(PvP.SIZE, PvP.SIZE)
-    t:SetTexCoord(0, 0.625, 0, 0.625) -- Wappen sitzt oben links in der 64er-Textur
-    t:Hide()
-    f.pvp = t
+local function CreatePvPIcon(f)
+    f.pvp = CreateIcon(f, 18)
+    f.pvp:SetTexCoord(0, 0.625, 0, 0.625) -- Wappen sitzt oben links in der 64er-Textur
 end
 
-function PvP.Show(f, kind)
-    local tex = kind and PvP.TEX[kind]
+-- kind: "FFA", "Horde", "Alliance" oder nil (nicht geflaggt)
+local function ShowPvPIcon(f, kind)
+    local tex = kind and PVP_TEX[kind]
     if not tex then f.pvp:Hide() return end
     f.pvp:SetTexture(tex)
     f.pvp:Show()
 end
 
-function PvP.Update(f)
+local function UpdatePvPIcon(f)
     local ffa, pvp = UnitIsPVPFreeForAll(f.unit), UnitIsPVP(f.unit)
     if issecretvalue and (issecretvalue(ffa) or issecretvalue(pvp)) then f.pvp:Hide() return end
     local kind
@@ -95,11 +85,21 @@ function PvP.Update(f)
         kind = "FFA"
     elseif pvp then
         kind = UnitFactionGroup(f.unit)
-        if kind ~= "Horde" and kind ~= "Alliance" then kind = "FFA" end -- z.B. neutraler Pandaren
+        if not PVP_TEX[kind] then kind = "FFA" end -- z.B. neutraler Pandaren
     end
-    PvP.Show(f, kind)
+    ShowPvPIcon(f, kind)
 end
 
+------------------------------------------------------------------------
+-- Status-Punkt: runder Stein mittig auf der rechten Klammer (gespiegelt: links), mit Tooltip.
+-- Pet: Zufriedenheit des Jaeger-Begleiters (WoW Forever: C_PetInfo.GetPetHappiness).
+-- Player: rot im Kampf, gruen beim Erholen (Gasthaus/Hauptstadt); Kampf hat Vorrang.
+------------------------------------------------------------------------
+local HAPPINESS = {
+    [1] = { label = "Ungluecklich", dmg = 75,  color = { 0.90, 0.15, 0.12 } },
+    [2] = { label = "Zufrieden",    dmg = 100, color = { 0.95, 0.80, 0.15 } },
+    [3] = { label = "Gluecklich",   dmg = 125, color = { 0.18, 0.68, 0.24 } },
+}
 local HAPPY_SIZE = 8 -- inkl. 1 px Rand je Seite
 local GetPetHappinessAPI = (C_PetInfo and C_PetInfo.GetPetHappiness) or GetPetHappiness
 
@@ -117,43 +117,27 @@ local function PetHappiness()
     return h
 end
 
--- Mitte des Punkts = Mitte der Klammerstange (mid: Abstand von der Frame-Kante nach aussen)
-local function PlaceHappiness(f)
-    local mid = CapStyle().mid or 0
-    -- Ungerade Stangenbreite (Mitte auf halbem Pixel) braucht einen ungeraden Punkt,
-    -- sonst landet er auf halben Pixeln und wird um 1 px verschoben gezeichnet
-    local size = (mid % 1 ~= 0) and HAPPY_SIZE + 1 or HAPPY_SIZE
-    f.happy:SetSize(size, size)
-    f.happy:ClearAllPoints()
-    if f.mirrored then
-        f.happy:SetPoint("CENTER", f, "LEFT", -mid, 0)
-    else
-        f.happy:SetPoint("CENTER", f, "RIGHT", mid, 0)
-    end
+-- Punkt zeigen: label = Tooltip-Titel, line = zweite Zeile (oder nil), c = Farbe
+local function PaintDot(f, label, line, c)
+    f.happy.tip = { label, line, c }
+    f.happy.gem:SetVertexColor(c[1], c[2], c[3])
+    f.happy:Show()
 end
 
 local function ShowHappiness(f, h)
     local d = h and HAPPINESS[h]
     if not d then f.happy:Hide() return end
-    f.happy.tip = { d.label, d.dmg .. " % Schaden", d.color }
-    f.happy.gem:SetVertexColor(d.color[1], d.color[2], d.color[3])
-    f.happy:Show()
+    PaintDot(f, d.label, d.dmg .. " % Schaden", d.color)
 end
 
--- Status-Markierung am Player-Frame: derselbe Punkt, rot im Kampf ("ungluecklich"),
--- gruen beim Erholen (Gasthaus/Hauptstadt). Kampf hat Vorrang.
 local function ShowCombatDot(f, inCombat)
-    local c, label
     if inCombat then
-        c, label = HAPPINESS[1].color, "Im Kampf"
+        PaintDot(f, "Im Kampf", nil, HAPPINESS[1].color)
     elseif IsResting and IsResting() then
-        c, label = HAPPINESS[3].color, "Erholung"
+        PaintDot(f, "Erholung", nil, HAPPINESS[3].color)
     else
-        f.happy:Hide() return
+        f.happy:Hide()
     end
-    f.happy.tip = { label, nil, c }
-    f.happy.gem:SetVertexColor(c[1], c[2], c[3])
-    f.happy:Show()
 end
 
 local function CreateHappiness(f)
@@ -168,7 +152,7 @@ local function CreateHappiness(f)
     p.rim:SetAllPoints(); p.rim:SetTexture(MEDIA .. "PunktStein")
     p.rim:SetVertexColor(0.85, 0.87, 0.92)
     p:EnableMouse(true)
-    -- Hover zaehlt fuer das Einblenden des Pet-Frames mit
+    -- Hover zaehlt fuer das Einblenden von Player/Pet mit
     p:SetScript("OnEnter", function(self)
         f.hover = true
         UpdatePlayerVisibility(f, InCombatLockdown())
@@ -188,15 +172,57 @@ local function CreateHappiness(f)
     f.happy = p
 end
 
+------------------------------------------------------------------------
+-- Positionen (m = gespiegelt, onRight = Frame auf der rechten Bildschirmhaelfte)
+------------------------------------------------------------------------
+local function PlaceMarkers(f, m, onRight)
+    local s = CapStyle()
+    if f.happy then
+        -- Mitte des Punkts = Mitte der Klammerstange. Ungerade Stangenbreite (Mitte auf halbem
+        -- Pixel) braucht einen ungeraden Punkt, sonst wird er um 1 px verschoben gezeichnet.
+        local mid = s.mid
+        local size = (mid % 1 ~= 0) and HAPPY_SIZE + 1 or HAPPY_SIZE
+        f.happy:SetSize(size, size)
+        f.happy:ClearAllPoints()
+        if m then
+            f.happy:SetPoint("CENTER", f, "LEFT", -mid, 0)
+        else
+            f.happy:SetPoint("CENTER", f, "RIGHT", mid, 0)
+        end
+    end
+    -- Zielmarkierung aussen neben der Klammer, von der Bildschirmmitte weg
+    if f.raidIcon then
+        f.raidIcon:ClearAllPoints()
+        if onRight then
+            f.raidIcon:SetPoint("LEFT", f, "RIGHT", s.out + 3, 0)
+        else
+            f.raidIcon:SetPoint("RIGHT", f, "LEFT", -s.out - 3, 0)
+        end
+    end
+    -- Krone auf der oberen Kante auf der Namensseite, PvP-Wappen gegenueber
+    local nameSide, otherSide = "TOPLEFT", "TOPRIGHT"
+    if m then nameSide, otherSide = otherSide, nameSide end
+    if f.leader then
+        f.leader:ClearAllPoints()
+        f.leader:SetPoint("CENTER", f, nameSide, nameSide == "TOPLEFT" and 14 or -14, 0)
+    end
+    if f.pvp then
+        f.pvp:ClearAllPoints()
+        f.pvp:SetPoint("CENTER", f, otherSide, otherSide == "TOPLEFT" and 14 or -14, 0)
+    end
+end
+
 -- fuer die anderen Dateien
-ns.PvP = PvP
-ns.ShowCombatDot = ShowCombatDot
-ns.UpdateLeaderIcon = UpdateLeaderIcon
-ns.PlaceHappiness = PlaceHappiness
-ns.CreateHappiness = CreateHappiness
-ns.CreateLeaderIcon = CreateLeaderIcon
 ns.CreateRaidIcon = CreateRaidIcon
-ns.PetHappiness = PetHappiness
-ns.ShowHappiness = ShowHappiness
 ns.ShowRaidIcon = ShowRaidIcon
 ns.UpdateRaidIcon = UpdateRaidIcon
+ns.CreateLeaderIcon = CreateLeaderIcon
+ns.UpdateLeaderIcon = UpdateLeaderIcon
+ns.CreatePvPIcon = CreatePvPIcon
+ns.ShowPvPIcon = ShowPvPIcon
+ns.UpdatePvPIcon = UpdatePvPIcon
+ns.PetHappiness = PetHappiness
+ns.ShowHappiness = ShowHappiness
+ns.ShowCombatDot = ShowCombatDot
+ns.CreateHappiness = CreateHappiness
+ns.PlaceMarkers = PlaceMarkers

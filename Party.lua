@@ -1,17 +1,14 @@
--- SlimFrames: Gemeinsame Klammer um den Gruppenblock
+-- SlimFrames: gemeinsame Klammer um den Gruppenblock (party1 .. letztes Mitglied)
+-- Jede Seite besteht aus drei Stuecken derselben Textur: oberes Ende, gerades Mittelstueck
+-- (wird gestreckt) und unteres Ende. So passt eine Textur fuer 1 bis 4 Mitglieder, ohne dass
+-- die Fase verzerrt. Waechst mit der Gruppengroesse (Init.lua: GROUP_ROSTER_UPDATE).
 
 local ADDON, ns = ...
 local S = ns.state
 local frames = ns.frames -- Core.lua
 local CapStyle, MEDIA = ns.CapStyle, ns.MEDIA -- Media.lua
 
-------------------------------------------------------------------------
--- Gemeinsame Klammer um den Gruppenblock (party1 .. letztes Mitglied).
--- Jede Seite besteht aus drei Stuecken derselben Textur: oberes Ende, gerades
--- Mittelstueck (wird gestreckt) und unteres Ende. So passt eine Textur fuer
--- 1 bis 4 Mitglieder, ohne dass Knicke/Rauten verzerren.
-------------------------------------------------------------------------
-local blockCaps
+local blockCaps -- Frame mit blockCaps.L/.R = { top, mid, bot }
 
 local function CreateBlockCaps()
     local p1 = frames.party1
@@ -36,7 +33,6 @@ local function PartyCount()
     return math.max(1, math.min(4, n))
 end
 
-
 local function LayoutBlockCaps()
     if not blockCaps then return end
     -- im Kampf nichts an Gruppenframes verankern; nach dem Kampf nachholen
@@ -47,16 +43,13 @@ local function LayoutBlockCaps()
     if not s.tex then return end
     local first, last = frames.party1, frames["party" .. PartyCount()]
     -- Hoehe der Enden wie bei einer Einzelklammer (gleiche Skalierung der Textur)
-    local capH = first:GetHeight() + 2 * s.over
-    local endH = capH * s.slice
+    local endH = (first:GetHeight() + 2 * s.over) * s.slice
     for _, side in ipairs({ "L", "R" }) do
         local p = blockCaps[side]
-        local tex = MEDIA .. ((side == "R" and s.texR) or s.tex)
-        -- x-Koordinaten der Textur: rechts ohne eigene Textur gespiegelt
         local x1, x2 = 0, 1
-        if side == "R" and not s.texR then x1, x2 = 1, 0 end
+        if side == "R" then x1, x2 = 1, 0 end -- rechts gespiegelt
         for _, part in pairs(p) do
-            part:SetTexture(tex)
+            part:SetTexture(MEDIA .. s.tex)
             part:SetWidth(s.w)
             part:ClearAllPoints()
         end

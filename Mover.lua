@@ -1,26 +1,39 @@
--- SlimFrames: Verschiebemodus: Ziehen mit Einrasten an der Bildschirmmitte
+-- SlimFrames: Verschiebemodus
+--   CreateMover(f): blauer Ziehgriff ueber dem Frame (nur sichtbar bei "Frames verschieben"),
+--   Linksziehen verschiebt, Rechtsklick oeffnet das Kontextmenue (Config.lua).
+--   Ziehen rastet an der Bildschirmmitte ein (wie Bartender); Gruppenframes bewegen sich als Block
+--   (MoveRoot = party1) und rasten mit der Mitte des ganzen Blocks ein.
+--   CenterFrame, ResetFramePosition fuer das Kontextmenue. Positionen: DB.pos[unit].
 
 local ADDON, ns = ...
-local DB, frames = ns.DB, ns.frames -- Core.lua
-local ApplyMirrorAll = ns.ApplyMirrorAll -- Layout.lua
+local DB, FONT, frames = ns.DB, ns.FONT, ns.frames -- Core.lua
+local ApplyAll, ApplyMirrorAll = ns.ApplyAll, ns.ApplyMirrorAll -- Layout.lua
 
-------------------------------------------------------------------------
--- Ziehen im Verschiebemodus mit Einrasten an der Bildschirmmitte (wie Bartender).
--- Eigenes Ziehen statt StartMoving, damit der Frame schon waehrend der Bewegung einrastet.
--- Gruppenframes rasten mit der Mitte des ganzen Blocks ein.
-------------------------------------------------------------------------
 local SNAP_DIST = 12 -- Bildschirmpixel (UIParent), ab denen eingerastet wird
-local guideV, guideH
+local guideV, guideH -- gelbe Hilfslinien, beim ersten Einrasten angelegt
 
-local function Guide(vertical)
-    local t = UIParent:CreateTexture(nil, "OVERLAY")
+-- Gruppenframes werden als Block behandelt; party1 traegt die Position
+local function MoveRoot(f)
+    return f.unit:find("^party") and frames.party1 or f
+end
+
+-- Aussenkanten des Blocks (Frame bzw. party1..party4) und Mitte von root; nil, solange unplatziert
+local function BlockRect(root)
+    local last = root == frames.party1 and frames.party4 or root
+    local l, r, t, b = root:GetLeft(), root:GetRight(), root:GetTop(), last:GetBottom()
+    local cx, cy = root:GetCenter()
+    if not (l and r and t and b and cx and cy) then return nil end
+    return l, r, t, b, cx, cy
+end
+
+local function Guide(vertical, parent)
+    local t = parent:CreateTexture(nil, "OVERLAY")
     t:SetColorTexture(1, 0.82, 0, 0.8)
     if vertical then
-        t:SetWidth(1); t:SetPoint("TOP", UIParent, "TOP"); t:SetPoint("BOTTOM", UIParent, "BOTTOM")
+        t:SetWidth(1); t:SetPoint("TOP"); t:SetPoint("BOTTOM")
     else
-        t:SetHeight(1); t:SetPoint("LEFT", UIParent, "LEFT"); t:SetPoint("RIGHT", UIParent, "RIGHT")
+        t:SetHeight(1); t:SetPoint("LEFT"); t:SetPoint("RIGHT")
     end
-    t:Hide()
     return t
 end
 
@@ -29,21 +42,13 @@ local function ShowGuides(v, h)
         -- eigener Rahmen ueber allem, damit die Linien nicht hinter Frames verschwinden
         local holder = CreateFrame("Frame", nil, UIParent)
         holder:SetAllPoints(); holder:SetFrameStrata("TOOLTIP")
-        guideV = Guide(true); guideV:SetParent(holder)
-        guideH = Guide(false); guideH:SetParent(holder)
+        guideV, guideH = Guide(true, holder), Guide(false, holder)
     end
     guideV:SetShown(v); guideH:SetShown(h)
 end
 
--- Mitte des Blocks (Frame bzw. party1..party4) relativ zur Mitte von root
-local function BlockOffset(root)
-    local last = root == frames.party1 and frames.party4 or root
-    local l, r, t, b = root:GetLeft(), root:GetRight(), root:GetTop(), last:GetBottom()
-    local cx, cy = root:GetCenter()
-    if not (l and r and t and b and cx and cy) then return 0, 0 end
-    return (l + r) / 2 - cx, (t + b) / 2 - cy
-end
-
+-- Eigenes Ziehen statt StartMoving, damit der Frame schon waehrend der Bewegung einrastet.
+-- mover.drag: root, ox/oy = Abstand Cursor -> Mitte, bx/by = Blockmitte relativ zur root-Mitte
 local function DragUpdate(mover)
     local d = mover.drag
     if not d or InCombatLockdown() then return end
@@ -67,12 +72,11 @@ end
 
 local function DragStart(mover, root)
     if InCombatLockdown() then return end
+    local l, r, t, b, cx, cy = BlockRect(root)
+    if not l then return end
     local s = root:GetEffectiveScale()
     local mx, my = GetCursorPosition()
-    local cx, cy = root:GetCenter()
-    if not cx then return end
-    local bx, by = BlockOffset(root)
-    mover.drag = { root = root, ox = cx - mx / s, oy = cy - my / s, bx = bx, by = by }
+    mover.drag = { root = root, ox = cx - mx / s, oy = cy - my / s, bx = (l + r) / 2 - cx, by = (t + b) / 2 - cy }
     mover:SetScript("OnUpdate", DragUpdate)
 end
 
@@ -82,11 +86,65 @@ local function DragStop(mover)
     mover.drag = nil
     ShowGuides(false, false)
     if not (d and d.x) then return end
-    DB.pos = DB.pos or {}
     DB.pos[d.root.unit] = { "CENTER", "BOTTOMLEFT", d.x, d.y }
     ApplyMirrorAll()
 end
 
+local function CreateMover(f)
+    local mv = CreateFrame("Frame", nil, UIParent)
+    mv:SetAllPoints(f)
+    mv:SetFrameStrata("DIALOG")
+    mv:EnableMouse(true)
+    mv:RegisterForDrag("LeftButton")
+    local tex = mv:CreateTexture(nil, "OVERLAY")
+    tex:SetAllPoints()
+    tex:SetColorTexture(0.2, 0.5, 1, 0.45)
+    local label = mv:CreateFontString(nil, "OVERLAY")
+    label:SetFont(FONT, 11, "")
+    label:SetShadowOffset(1, -1)
+    label:SetPoint("CENTER")
+    label:SetText(f.unit)
+    mv:SetScript("OnDragStart", function(self) DragStart(self, MoveRoot(f)) end)
+    mv:SetScript("OnDragStop", DragStop)
+    mv:SetScript("OnMouseUp", function(_, button)
+        if button == "RightButton" and ns.OpenFrameMenu then ns.OpenFrameMenu(f) end
+    end)
+    mv:Hide()
+    f.mover = mv
+end
+
+-- Frame (bzw. Gruppenblock) horizontal und/oder vertikal auf die Bildschirmmitte setzen
+local function CenterFrame(f, horizontal, vertical)
+    if InCombatLockdown() then return end
+    local root = MoveRoot(f)
+    local l, r, t, b, rx, ry = BlockRect(root)
+    if not l then return end
+    -- Bildschirmmitte in den Koordinaten des Frames (Skalierung beachten)
+    local s = UIParent:GetEffectiveScale() / root:GetEffectiveScale()
+    local sx, sy = UIParent:GetCenter()
+    if horizontal then rx = rx + (sx * s - (l + r) / 2) end
+    if vertical then ry = ry + (sy * s - (t + b) / 2) end
+    root:ClearAllPoints()
+    root:SetPoint("CENTER", UIParent, "BOTTOMLEFT", rx, ry)
+    DB.pos[root.unit] = { "CENTER", "BOTTOMLEFT", rx, ry }
+    ApplyMirrorAll()
+end
+
+local function ResetFramePosition(f)
+    if InCombatLockdown() then return end
+    DB.pos[MoveRoot(f).unit] = nil
+    ApplyAll()
+end
+
+-- alle Positionen auf den Standard (Knopf im Fenster, /slim reset); im Kampf holt ApplyAll es nach
+local function ResetAllPositions()
+    wipe(DB.pos)
+    ApplyAll()
+end
+
 -- fuer die anderen Dateien
-ns.DragStart = DragStart
-ns.DragStop = DragStop
+ns.MoveRoot = MoveRoot
+ns.CreateMover = CreateMover
+ns.CenterFrame = CenterFrame
+ns.ResetFramePosition = ResetFramePosition
+ns.ResetAllPositions = ResetAllPositions
