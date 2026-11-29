@@ -1,12 +1,12 @@
 -- SlimFrames: Balken-Inhalte (Live-Werte)
 --   Zauber: CreateCastGlint (Player: Reflex an den Schneiden), AnchorCastGlint, UpdateCast
---   UpdateHealth, UpdatePower, UpdateIdentity (Farben, Name, Klassen-Icon)
+--   UpdateHealth, UpdatePower, UpdateIdentity (Farben, Name, Klassen-Icon, Klammer-Kennzeichen Elite/Totenkopf)
 --   Bedrohung: UpdateThreat, PaintThreat
 --   Klassen-Icon: UnitClassToken, SetClassIcon (nur Gruppenframes)
 
 local ADDON, ns = ...
 local DB, FLAT, HealthColor, PowerColor = ns.DB, ns.FLAT, ns.HealthColor, ns.PowerColor -- Core.lua
-local IsPartyUnit = ns.IsPartyUnit -- Media.lua
+local IsPartyUnit, SetCapMarks = ns.IsPartyUnit, ns.SetCapMarks -- Media.lua
 
 ------------------------------------------------------------------------
 -- Player-Cast als Reflex an den Schneiden: unsichtbarer Timer-Balken ueber allen Balken des
@@ -173,12 +173,41 @@ local function SetClassIcon(f, class)
     tex:Show()
 end
 
--- Farben, Name und Klassen-Icon: aendern sich nur bei Zielwechsel, Fraktion, Ressourcenart
+-- Elitegegner (Elite, seltene Elite, Weltboss) -> goldene Klammern; Wert koennte geheim sein
+local ELITE = { elite = true, rareelite = true, worldboss = true }
+
+local function IsEliteRaw(u)
+    return ELITE[UnitClassification(u)] == true
+end
+
+local function IsElite(u)
+    local ok, elite = pcall(IsEliteRaw, u)
+    return ok and elite or false
+end
+
+-- Totenkopf-Gegner -> roter Doppelstreifen. Wie Blizzards "??": Stufe -1 (auch die effektive
+-- Stufe bei Stufenskalierung), angreifbar und 10+ Stufen ueber mir, oder Weltboss.
+local function IsSkullRaw(u)
+    if UnitClassification(u) == "worldboss" then return true end
+    local level = UnitEffectiveLevel and UnitEffectiveLevel(u) or UnitLevel(u)
+    if level == -1 or UnitLevel(u) == -1 then return true end
+    local mine = UnitEffectiveLevel and UnitEffectiveLevel("player") or UnitLevel("player")
+    return UnitCanAttack("player", u) and level >= mine + 10 or false
+end
+
+local function IsSkull(u)
+    local ok, skull = pcall(IsSkullRaw, u)
+    return ok and skull or false
+end
+
+-- Farben, Name, Klassen-Icon und Elite-Klammern: aendern sich nur bei Zielwechsel, Fraktion,
+-- Ressourcenart oder Einstufung
 local function UpdateIdentity(f)
     local u = f.unit
     f.hp:SetStatusBarColor(HealthColor(u))
     f.pp:SetStatusBarColor(PowerColor(u))
     SetClassIcon(f, UnitClassToken(u))
+    SetCapMarks(f, IsElite(u), IsSkull(u))
     f.name:SetText(UnitName(u))
     f.name:SetShown(DB.names)
 end

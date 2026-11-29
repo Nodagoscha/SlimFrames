@@ -1,6 +1,6 @@
 -- SlimFrames: Schriften, Klammer-Formen und Klinge-Texturen
 --   Schriften: FontList, FontPath, ApplyFonts (LibSharedMedia, falls vorhanden)
---   Klammern:  CAP_STYLES (Ohne/Schmal), CapStyle, CAP_INSET, ApplyCapStyle, IsPartyUnit
+--   Klammern:  CAP_STYLES (Ohne/Schmal), CapStyle, CAP_INSET, ApplyCapStyle, SetCapMarks (Elite gold, Totenkopf rot), IsPartyUnit
 --   Balken:    RolePath(role) -> Textur, AddBarBg/AddTopBarBg/ShadeBarBg (dunkler Hintergrund)
 
 local ADDON, ns = ...
@@ -81,10 +81,10 @@ local function IsPartyUnit(unit)
     return unit:find("^party") ~= nil
 end
 
--- Form auf einen Frame anwenden (Textur, Groesse, Position beider Klammern).
+-- Klammern platzieren (Textur, Groesse, Position beider Seiten).
 -- Nur die Klammer-Texturen ein-/ausblenden, nicht f.caps: daran haengen auch Zielmarkierung,
 -- Krone und PvP-Wappen (Markers.lua), die immer sichtbar bleiben muessen.
-local function ApplyCapStyle(f)
+local function PlaceCaps(f)
     local s = CapStyle()
     local show = s.tex ~= nil and not IsPartyUnit(f.unit)
     local l, r = f.caps.left, f.caps.right
@@ -99,6 +99,64 @@ local function ApplyCapStyle(f)
     l:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", -s.out, -s.over)
     r:SetPoint("TOPRIGHT", f, "TOPRIGHT", s.out, s.over)
     r:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", s.out, -s.over)
+end
+
+-- Kennzeichen auf den Klammern (f.capGold/f.capSkull merken den Zustand fuer ApplyCapStyle):
+--   gold:  Elitegegner -> silberne Klammer golden einfaerben
+--   skull: Totenkopf-Gegner (Stufe ??) -> roter Doppelstreifen quer ueber die Mitte jeder Klammer
+--          in Klammer-Textur und -Breite, rot eingefaerbt (Masse: SKULL_H/SKULL_GAP)
+local CAP_GOLD, CAP_PLAIN = { 1.0, 0.78, 0.25 }, { 1, 1, 1 } -- PLAIN: Textur unveraendert (silbern)
+local SKULL_RED = { 0.90, 0.08, 0.08 }
+local SKULL_H, SKULL_GAP = 12, 6 -- Streifendicke, Luecke (12-6-12)
+
+local function SetCapMarks(f, gold, skull)
+    f.capGold, f.capSkull = gold, skull
+    local l, r = f.caps.left, f.caps.right
+    local c = gold and CAP_GOLD or CAP_PLAIN
+    l:SetVertexColor(c[1], c[2], c[3])
+    r:SetVertexColor(c[1], c[2], c[3])
+
+    local s = CapStyle()
+    skull = skull and s.tex ~= nil and l:IsShown()
+    if not f.caps.stripes then
+        if not skull then return end
+        f.caps.stripes = {}
+        for i = 1, 4 do
+            local t = f.caps:CreateTexture(nil, "OVERLAY", nil, 1) -- ueber der Klammer
+            t:SetVertexColor(SKULL_RED[1], SKULL_RED[2], SKULL_RED[3])
+            f.caps.stripes[i] = t
+        end
+    end
+    -- PixelUtil rastet auf echte Bildschirmpixel ein: bei UI-Skalierung < 1 wuerden duenne
+    -- Linien sonst verschwimmen oder gar nicht gezeichnet
+    local size = PixelUtil and PixelUtil.SetSize or function(t, w, h) t:SetSize(w, h) end
+    local point = PixelUtil and PixelUtil.SetPoint or function(t, ...) t:SetPoint(...) end
+    local mid = math.floor(f:GetHeight() / 2)
+    for i, t in ipairs(f.caps.stripes) do
+        t:SetShown(skull)
+        if skull then
+            -- Streifen 1 ueber, Streifen 2 unter der Mitte, dazwischen SKULL_GAP Luecke.
+            -- Gleiche Textur wie die Klammer (gerades Mittelstueck, rechts gespiegelt) -> gleicher
+            -- Verlauf, nur rot eingefaerbt; gleiche Breite und Lage wie die Klammer.
+            local y = (i % 2 == 1) and -(mid - SKULL_GAP / 2 - SKULL_H) or -(mid + SKULL_GAP / 2)
+            t:SetTexture(MEDIA .. s.tex)
+            size(t, s.w, SKULL_H)
+            t:ClearAllPoints()
+            if i <= 2 then
+                t:SetTexCoord(0, 1, 0.45, 0.55)
+                point(t, "TOPLEFT", f, "TOPLEFT", -s.out, y)
+            else
+                t:SetTexCoord(1, 0, 0.45, 0.55)
+                point(t, "TOPRIGHT", f, "TOPRIGHT", s.out, y)
+            end
+        end
+    end
+end
+
+-- Form auf einen Frame anwenden und Kennzeichen (Gold/Totenkopf) neu setzen
+local function ApplyCapStyle(f)
+    PlaceCaps(f)
+    SetCapMarks(f, f.capGold, f.capSkull)
 end
 
 ------------------------------------------------------------------------
@@ -159,6 +217,7 @@ ns.CAP_INSET = CAP_INSET
 ns.CapStyle = CapStyle
 ns.IsPartyUnit = IsPartyUnit
 ns.ApplyCapStyle = ApplyCapStyle
+ns.SetCapMarks = SetCapMarks
 ns.RolePath = RolePath
 ns.ShadeBarBg = ShadeBarBg
 ns.AddBarBg = AddBarBg

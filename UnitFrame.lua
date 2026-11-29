@@ -7,7 +7,7 @@
 local ADDON, ns = ...
 local S = ns.state
 local BarColor, CAST_EVENTS, DB, FADING, ForceShow, frames, HP_H, LAYOUT, ORDER, PowerColor, PowerTokenColor, PP_H, TEST, UpdatePlayerVisibility, WatchVisibility = ns.BarColor, ns.CAST_EVENTS, ns.DB, ns.FADING, ns.ForceShow, ns.frames, ns.HP_H, ns.LAYOUT, ns.ORDER, ns.PowerColor, ns.PowerTokenColor, ns.PP_H, ns.TEST, ns.UpdatePlayerVisibility, ns.WatchVisibility -- Core.lua
-local AddBarBg, AddTopBarBg, ApplyCapStyle, FontPath, RolePath = ns.AddBarBg, ns.AddTopBarBg, ns.ApplyCapStyle, ns.FontPath, ns.RolePath -- Media.lua
+local AddBarBg, AddTopBarBg, ApplyCapStyle, FontPath, RolePath, SetCapMarks = ns.AddBarBg, ns.AddTopBarBg, ns.ApplyCapStyle, ns.FontPath, ns.RolePath, ns.SetCapMarks -- Media.lua
 local CreateHappiness, CreateLeaderIcon, CreatePvPIcon, CreateRaidIcon, PetHappiness, ShowCombatDot, ShowHappiness, ShowPvPIcon, ShowRaidIcon, UpdateLeaderIcon, UpdatePvPIcon, UpdateRaidIcon = ns.CreateHappiness, ns.CreateLeaderIcon, ns.CreatePvPIcon, ns.CreateRaidIcon, ns.PetHappiness, ns.ShowCombatDot, ns.ShowHappiness, ns.ShowPvPIcon, ns.ShowRaidIcon, ns.UpdateLeaderIcon, ns.UpdatePvPIcon, ns.UpdateRaidIcon -- Markers.lua
 local LayoutBlockCaps = ns.LayoutBlockCaps -- Party.lua
 local CreateCastGlint, PaintThreat, SetClassIcon, UnitClassToken, UpdateCast, UpdateHealth, UpdateIdentity, UpdatePower, UpdateThreat = ns.CreateCastGlint, ns.PaintThreat, ns.SetClassIcon, ns.UnitClassToken, ns.UpdateCast, ns.UpdateHealth, ns.UpdateIdentity, ns.UpdatePower, ns.UpdateThreat -- Bars.lua
@@ -38,6 +38,7 @@ local function UpdateTest(f)
         f.pp:SetStatusBarColor(PowerTokenColor(d.power or "MANA"))
     end
     SetClassIcon(f, class)
+    SetCapMarks(f, d.elite == true, d.skull == true)
     f.name:SetText(isPlayer and UnitName("player") or d.name)
     f.name:SetShown(DB.names)
     if f.happy then
@@ -75,6 +76,7 @@ local function ClearFrame(f)
     SetFraction(f.hp, 0)
     SetFraction(f.pp, 0)
     f.classIcon:Hide()
+    SetCapMarks(f, false, false)
     f.name:SetText("")
     for _, key in ipairs(OPTIONAL_PARTS) do
         if f[key] then f[key]:Hide() end
@@ -105,6 +107,7 @@ local EVENT_PART = {
     UNIT_HEALTH = "health", UNIT_MAXHEALTH = "health",
     UNIT_POWER_UPDATE = "power", UNIT_MAXPOWER = "power",
     UNIT_DISPLAYPOWER = "display", UNIT_FACTION = "identity", UNIT_NAME_UPDATE = "identity",
+    UNIT_CLASSIFICATION_CHANGED = "identity", UNIT_LEVEL = "identity",
     UNIT_AURA = "aura",
     UNIT_THREAT_LIST_UPDATE = "threat", UNIT_THREAT_SITUATION_UPDATE = "threat",
 }
@@ -137,7 +140,7 @@ end
 -- Events je Einheit. Unit-Events: { Event, Einheit } (nil = die eigene Einheit), sonst nur der Name.
 -- pcall: Events, die der Client nicht kennt, einfach auslassen.
 local UNIT_EVENTS = { "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_POWER_UPDATE", "UNIT_MAXPOWER",
-                      "UNIT_DISPLAYPOWER", "UNIT_FACTION", "UNIT_NAME_UPDATE" }
+                      "UNIT_DISPLAYPOWER", "UNIT_FACTION", "UNIT_NAME_UPDATE", "UNIT_CLASSIFICATION_CHANGED", "UNIT_LEVEL" }
 local EXTRA_EVENTS = {
     target       = { { "UNIT_AURA" }, { "UNIT_THREAT_LIST_UPDATE" }, { "UNIT_THREAT_SITUATION_UPDATE", "player" },
                      "PLAYER_TARGET_CHANGED", "RAID_TARGET_UPDATE" },

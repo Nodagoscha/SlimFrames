@@ -29,7 +29,7 @@ local frames = {} -- unit -> Frame (CreateUnitFrame)
 -- Beispieldaten fuer den Testmodus (eigene Zahlen, daher keine secret values)
 local TEST = {
     player       = { hp = 0.85, pp = 0.70, cast = 0.8 },
-    target       = { name = "Trainingsattrappe", hp = 0.62, pp = 0.40, reaction = 2, cast = 0.6, raidIcon = 8,
+    target       = { name = "Trainingsattrappe", hp = 0.62, pp = 0.40, reaction = 2, cast = 0.6, raidIcon = 8, elite = true, skull = true,
                      threat = 72, threatStatus = 1,
                      dots = { { "Interface\\Icons\\Ability_Hunter_Quickshot", 0.70 },     -- Schlangenbiss
                               { "Interface\\Icons\\Ability_Hunter_SniperShot", 0.35 } } }, -- Mal des Jaegers
