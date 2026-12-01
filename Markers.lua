@@ -199,6 +199,15 @@ local function PlaceMarkers(f, m, onRight)
             f.raidIcon:SetPoint("RIGHT", f, "LEFT", -s.out - 3, 0)
         end
     end
+    -- MdW-Symbol (Gruppe, PartyBuffs.lua): aussen hinter dem Frame, gegenueber dem Klassen-Icon
+    if f.motw then
+        f.motw:ClearAllPoints()
+        if m then
+            f.motw:SetPoint("RIGHT", f, "LEFT", -2 - s.out, 0)
+        else
+            f.motw:SetPoint("LEFT", f, "RIGHT", 2 + s.out, 0)
+        end
+    end
     -- Krone auf der oberen Kante auf der Namensseite, PvP-Wappen gegenueber
     local nameSide, otherSide = "TOPLEFT", "TOPRIGHT"
     if m then nameSide, otherSide = otherSide, nameSide end

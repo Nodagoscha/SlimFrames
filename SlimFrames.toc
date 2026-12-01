@@ -14,6 +14,7 @@ Bars.lua
 Dots.lua
 Layout.lua
 ClassBars.lua
+PartyBuffs.lua
 Mover.lua
 UnitFrame.lua
 Config.lua

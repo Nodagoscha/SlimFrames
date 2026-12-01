@@ -9,8 +9,9 @@ local DB, defaults, frames, ORDER, UpdatePlayerVisibility = ns.DB, ns.defaults, 
 local ShowCombatDot, UpdateLeaderIcon, UpdatePvPIcon = ns.ShowCombatDot, ns.UpdateLeaderIcon, ns.UpdatePvPIcon -- Markers.lua
 local CreateBlockCaps, LayoutBlockCaps = ns.CreateBlockCaps, ns.LayoutBlockCaps -- Party.lua
 local UpdateThreat = ns.UpdateThreat -- Bars.lua
-local ApplyAll, CreateAuraBars = ns.ApplyAll, ns.CreateAuraBars -- Layout.lua
+local ApplyAll, ApplyMirror, CreateAuraBars = ns.ApplyAll, ns.ApplyMirror, ns.CreateAuraBars -- Layout.lua
 local CreateClassBar = ns.CreateClassBar -- ClassBars.lua
+local CreatePartyBuffs = ns.CreatePartyBuffs -- PartyBuffs.lua
 local ResetAllPositions = ns.ResetAllPositions -- Mover.lua
 local CreateUnitFrame, EndModes, HideBlizzard, SetTestMode, Update = ns.CreateUnitFrame, ns.EndModes, ns.HideBlizzard, ns.SetTestMode, ns.Update -- UnitFrame.lua
 local BuildPanel, RefreshPanel, TogglePanel = ns.BuildPanel, ns.RefreshPanel, ns.TogglePanel -- Config.lua
@@ -33,6 +34,11 @@ local function BuildFrames()
     -- Aura-Balken erst nach dem ersten Layout: ihre Spiegelung haengt von der Position ab
     CreateAuraBars(frames.target)
     CreateClassBar(frames.player)
+    for i = 1, 4 do -- Druide: MdW-Markierung, danach Lage setzen
+        local f = frames["party" .. i]
+        CreatePartyBuffs(f)
+        if f.motw then ApplyMirror(f) end
+    end
     CreateBlockCaps()
     LayoutBlockCaps()
     HideBlizzard()

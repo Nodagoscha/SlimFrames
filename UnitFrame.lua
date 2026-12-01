@@ -13,6 +13,7 @@ local LayoutBlockCaps = ns.LayoutBlockCaps -- Party.lua
 local CreateCastGlint, PaintThreat, SetClassIcon, UnitClassToken, UpdateCast, UpdateHealth, UpdateIdentity, UpdatePower, UpdateThreat = ns.CreateCastGlint, ns.PaintThreat, ns.SetClassIcon, ns.UnitClassToken, ns.UpdateCast, ns.UpdateHealth, ns.UpdateIdentity, ns.UpdatePower, ns.UpdateThreat -- Bars.lua
 local RefreshNativeDots = ns.RefreshNativeDots -- Dots.lua
 local HasClassBar = ns.HasClassBar -- ClassBars.lua
+local RefreshPartyBuffs = ns.RefreshPartyBuffs -- PartyBuffs.lua
 local CreateMover = ns.CreateMover -- Mover.lua
 
 -- Wert (0..1) an einen eigenen Balken
@@ -53,6 +54,7 @@ local function UpdateTest(f)
     if f.cast then
         if d.cast then SetFraction(f.cast, d.cast); f.cast:Show() else f.cast:Hide() end
     end
+    if f.motw then RefreshPartyBuffs(f) end
     if f.dots then
         for i, bar in ipairs(f.dots) do
             local t = d.dots and d.dots[i]
@@ -69,7 +71,7 @@ end
 
 -- Einheit existiert nicht (kein Ziel, kein Begleiter ...): Frame leeren.
 -- Optionale Teile, die nicht jeder Frame hat:
-local OPTIONAL_PARTS = { "cast", "threat", "happy", "raidIcon", "leader", "pvp" }
+local OPTIONAL_PARTS = { "cast", "threat", "happy", "raidIcon", "leader", "pvp", "motw" }
 
 local function ClearFrame(f)
     f.hpText:SetText("")
@@ -100,6 +102,7 @@ local function Update(f)
     if f.pvp then UpdatePvPIcon(f) end
     HideTestDots(f) -- echte Aura-Balken zeichnet der AuraContainer
     if f.dotContainer then RefreshNativeDots(f) end
+    if f.motw then RefreshPartyBuffs(f) end
 end
 
 -- Welche Teile ein Event betrifft; alles andere (Zielwechsel, Gruppe, ...) = volles Update
@@ -134,6 +137,7 @@ local function OnUnitEvent(f, event)
         UpdateThreat(f)
     elseif part == "aura" then
         if f.dotContainer then RefreshNativeDots(f) end -- nur den Container anstossen
+        if f.motw then RefreshPartyBuffs(f) end
     end
 end
 

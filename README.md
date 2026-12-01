@@ -18,6 +18,7 @@ Minimale Unit Frames fuer World of Warcraft: Player, Pet, Target, Target-of-Targ
 - Schamane: Blitzschlagschild als blauer Balken ohne Icon (laeuft mit der Restdauer ab) im Player-Frame direkt ueber der Health: so dick wie der Manabalken, 1 px Fuge, von der Klammer umschlossen (der Frame wird dafuer etwas hoeher). Ohne Schild bleibt der leere, dunkle Balken stehen; im Testmodus mit Beispielwert.
 - Jaeger: derselbe obere Balken zeigt den aktiven Aspekt als vollen Balken: Falke (auch Drachenfalke) blau, Gepard gelb, Affe braun. Andere Aspekte oder keiner: leerer Balken.
 - Druide: derselbe obere Balken zeigt Dornen als gruenen Balken, der mit der Restdauer ablaeuft. Ohne Dornen: leerer Balken.
+- Druide: Mal der Wildnis an den Gruppenframes - Symbol so gross wie das Klassen-Icon, aussen hinter dem Frame (gegenueber dem Klassen-Icon; gespiegelt davor). Farbig = hat MdW (oder Gabe der Wildnis, egal von welchem Druiden), grau mit Rotstich = fehlt. Funktioniert auch im Kampf; Testmodus: Tank und Jaegerin haben MdW.
 - Bedrohung (immer an): Balken im Target-Frame direkt ueber der Health, so dick wie der Manabalken und von der Klammer umschlossen (ohne Bedrohung bleibt der leere, dunkle Balken stehen), mit meiner Bedrohung (voll = Aggro), gefaerbt nach Stufe: grau unter dem Tank, gelb ueber dem Tank, orange Aggro knapp, rot sichere Aggro. Nur sichtbar, solange ich auf der Bedrohungsliste stehe.
 - My-DoTs: ueber dem Target-Frame je ein Balken mit Symbol und Restzeit fuer jeden eigenen Debuff auf dem Ziel (max. 4, z.B. Schlangenbiss). Nur auf angreifbaren Zielen; auf freundlichen Zielen (auch mir selbst) keine DoT-Balken, damit z.B. Kuerzlich bandagiert nicht erscheint.
 - Silberne Klammern: links und rechts an jedem Frame eine silberne Klammer ueber Leben und Ressource. Form waehlbar: Schmal (Standard; gerade Silberleiste mit Fase oben und unten, 1 px hoeher als die Balken) oder Ohne. Elitegegner (Elite, seltene Elite, Weltboss) bekommen goldene statt silberne Klammern, Totenkopf-Gegner (Stufe ??, Weltboss) einen roten Doppelstreifen quer ueber die Mitte beider Klammern (je 12 dick, 6 Abstand, so breit wie die Klammer und mit demselben Verlauf); Testmodus: Trainingsattrappe (beides). DoT- und Cast-Balken sind immer (auch bei Ohne) je Seite 6 px schmaler als der Frame und liegen damit innerhalb der Klammer-Enden (DoT-Balken nach /reload).
@@ -45,6 +46,7 @@ Der Code ist nach Themen auf mehrere Dateien verteilt (Ladereihenfolge in `SlimF
 | `Dots.lua` | Aura-Balken ueber Blizzards AuraContainer (My-DoTs, Klassenleisten), Testbalken |
 | `Layout.lua` | Spiegeln, Groesse und Position der Frames |
 | `ClassBars.lua` | Klassenleisten: Blitzschlagschild, Jaeger-Aspekt, Dornen |
+| `PartyBuffs.lua` | Druide: Mal-der-Wildnis-Markierung an den Gruppenframes |
 | `Mover.lua` | Verschiebemodus: Ziehgriff, Einrasten, Zentrieren, Positionen zuruecksetzen |
 | `UnitFrame.lua` | Frames bauen und aktualisieren, Test-/Verschiebemodus, Blizzard-Frames ausblenden |
 | `Config.lua` | Einstellungsfenster und Kontextmenue |

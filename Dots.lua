@@ -123,13 +123,17 @@ local function CreateContainer(f, filter, candidates, max, col)
     return c
 end
 
--- Container anlegen (je Gruppe einer, alle an derselben Stelle uebereinander)
-local function CreateNativeDots(f)
+-- Blizzard_AuraContainer laden (Voraussetzung fuer CreateFrame("AuraContainer"))
+local function EnsureAuraContainer()
     local addon = "Blizzard_AuraContainer"
     local isLoaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
     local load = C_AddOns and C_AddOns.LoadAddOn or LoadAddOn
     if isLoaded and not isLoaded(addon) and load then pcall(load, addon) end
+end
 
+-- Container anlegen (je Gruppe einer, alle an derselben Stelle uebereinander)
+local function CreateNativeDots(f)
+    EnsureAuraContainer()
     local filter = f.dotFilter or "HARMFUL|PLAYER"
     local groups = f.dotGroups or {
         { f.dotCandidates or { excludeSpellIDs = DOT_EXCLUDE }, f.dotColor or DOT_COLOR },
@@ -206,6 +210,7 @@ local function PlaceTestDots(f, m)
 end
 
 -- fuer die anderen Dateien
+ns.EnsureAuraContainer = EnsureAuraContainer
 ns.CreateNativeDots = CreateNativeDots
 ns.LayoutNativeDots = LayoutNativeDots
 ns.RefreshNativeDots = RefreshNativeDots
