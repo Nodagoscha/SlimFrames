@@ -12,6 +12,7 @@ local UpdateThreat = ns.UpdateThreat -- Bars.lua
 local ApplyAll, ApplyMirror, CreateAuraBars = ns.ApplyAll, ns.ApplyMirror, ns.CreateAuraBars -- Layout.lua
 local CreateClassBar = ns.CreateClassBar -- ClassBars.lua
 local CreatePartyBuffs = ns.CreatePartyBuffs -- PartyBuffs.lua
+local CreateHots = ns.CreateHots -- Hots.lua
 local ResetAllPositions = ns.ResetAllPositions -- Mover.lua
 local CreateUnitFrame, EndModes, HideBlizzard, SetTestMode, Update = ns.CreateUnitFrame, ns.EndModes, ns.HideBlizzard, ns.SetTestMode, ns.Update -- UnitFrame.lua
 local BuildPanel, RefreshPanel, TogglePanel = ns.BuildPanel, ns.RefreshPanel, ns.TogglePanel -- Config.lua
@@ -34,9 +35,11 @@ local function BuildFrames()
     -- Aura-Balken erst nach dem ersten Layout: ihre Spiegelung haengt von der Position ab
     CreateAuraBars(frames.target)
     CreateClassBar(frames.player)
+    CreateHots(frames.player) -- Druide: eigene HoTs als ablaufende Striche
     for i = 1, 4 do -- Druide: MdW-Markierung, danach Lage setzen
         local f = frames["party" .. i]
         CreatePartyBuffs(f)
+        CreateHots(f)
         if f.motw then ApplyMirror(f) end
     end
     CreateBlockCaps()

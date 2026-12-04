@@ -14,6 +14,7 @@ local CreateCastGlint, PaintThreat, SetClassIcon, UnitClassToken, UpdateCast, Up
 local RefreshNativeDots = ns.RefreshNativeDots -- Dots.lua
 local HasClassBar = ns.HasClassBar -- ClassBars.lua
 local RefreshPartyBuffs = ns.RefreshPartyBuffs -- PartyBuffs.lua
+local RefreshHots = ns.RefreshHots -- Hots.lua
 local CreateMover = ns.CreateMover -- Mover.lua
 
 -- Wert (0..1) an einen eigenen Balken
@@ -55,6 +56,7 @@ local function UpdateTest(f)
         if d.cast then SetFraction(f.cast, d.cast); f.cast:Show() else f.cast:Hide() end
     end
     if f.motw then RefreshPartyBuffs(f) end
+    if f.hots then RefreshHots(f) end
     if f.dots then
         for i, bar in ipairs(f.dots) do
             local t = d.dots and d.dots[i]
@@ -71,7 +73,7 @@ end
 
 -- Einheit existiert nicht (kein Ziel, kein Begleiter ...): Frame leeren.
 -- Optionale Teile, die nicht jeder Frame hat:
-local OPTIONAL_PARTS = { "cast", "threat", "happy", "raidIcon", "leader", "pvp", "motw" }
+local OPTIONAL_PARTS = { "cast", "threat", "happy", "raidIcon", "leader", "pvp", "motw", "hots" }
 
 local function ClearFrame(f)
     f.hpText:SetText("")
@@ -103,6 +105,7 @@ local function Update(f)
     HideTestDots(f) -- echte Aura-Balken zeichnet der AuraContainer
     if f.dotContainer then RefreshNativeDots(f) end
     if f.motw then RefreshPartyBuffs(f) end
+    if f.hots then RefreshHots(f) end
 end
 
 -- Welche Teile ein Event betrifft; alles andere (Zielwechsel, Gruppe, ...) = volles Update
@@ -138,6 +141,7 @@ local function OnUnitEvent(f, event)
     elseif part == "aura" then
         if f.dotContainer then RefreshNativeDots(f) end -- nur den Container anstossen
         if f.motw then RefreshPartyBuffs(f) end
+        if f.hots then RefreshHots(f) end
     end
 end
 
