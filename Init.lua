@@ -15,7 +15,7 @@ local CreatePartyBuffs = ns.CreatePartyBuffs -- PartyBuffs.lua
 local CreateHots = ns.CreateHots -- Hots.lua
 local ResetAllPositions = ns.ResetAllPositions -- Mover.lua
 local CreateUnitFrame, EndModes, HideBlizzard, SetTestMode, Update = ns.CreateUnitFrame, ns.EndModes, ns.HideBlizzard, ns.SetTestMode, ns.Update -- UnitFrame.lua
-local SetupClickCast, ToggleClickBar = ns.SetupClickCast, ns.ToggleClickBar -- ClickCast.lua
+local SetupClickCast, ToggleClickBar, ToggleClickDebug = ns.SetupClickCast, ns.ToggleClickBar, ns.ToggleClickDebug -- ClickCast.lua
 local BuildPanel, RefreshPanel, TogglePanel = ns.BuildPanel, ns.RefreshPanel, ns.TogglePanel -- Config.lua
 
 -- Einstellungen laden: gespeicherte Werte in die feste DB-Tabelle (siehe Core.lua), fehlende
@@ -111,6 +111,8 @@ SlashCmdList["SLIMFRAMES"] = function(msg)
         ResetAllPositions()
     elseif msg == "click" then
         ToggleClickBar()
+    elseif msg == "clickdebug" then
+        ToggleClickDebug()
     elseif msg == "test" then
         SetTestMode(not S.testMode)
         RefreshPanel()

@@ -18,28 +18,29 @@ local FLAT, FONT, frames = ns.FLAT, ns.FONT, ns.frames -- Core.lua
 local NotInCombat = ns.NotInCombat -- UnitFrame.lua
 
 local CLICK_FRAMES = { "player", "target", "party0", "party1", "party2", "party3", "party4" }
--- prefix: Secure-Attribute; key: Vorsatz der WoW-Tastenbelegung
+-- prefix: Secure-Attribute; key: Vorsatz der WoW-Tastenbelegung; name: Vorsatz der eigenen Taste fuer Bild auf/ab (ctrlPageUp)
 local MODS = {
-    { prefix = "",       key = "",       label = "ohne" },
-    { prefix = "shift-", key = "SHIFT-", label = "Shift" },
-    { prefix = "ctrl-",  key = "CTRL-",  label = "Strg" },
-    { prefix = "alt-",   key = "ALT-",   label = "Alt" },
+    { prefix = "",       key = "",       name = "",      label = "ohne" },
+    { prefix = "shift-", key = "SHIFT-", name = "shift", label = "Shift" },
+    { prefix = "ctrl-",  key = "CTRL-",  name = "ctrl",  label = "Strg" },
+    { prefix = "alt-",   key = "ALT-",   name = "alt",   label = "Alt" },
 }
 -- suffix: Endung der Secure-Attribute (type1, type-PageUp ...); bind: Taste fuer Override-Bindings
 -- beim Ueberfahren eines Frames; void: Taste, die auch ins Leere wirkt (siehe ApplyVoid)
--- Reihenfolge = Zeilen in der Bar
+-- Reihenfolge = Zeilen in der Bar. Namen nach der Lage an der Maus (G502): "Oben" = die beiden
+-- Tasten links neben der linken Maustaste (in G HUB auf Bild auf/ab gelegt), "Seite" = Daumentasten
 local KEYS = {
     { key = "1", suffix = "1", label = "Links" },
     { key = "2", suffix = "2", label = "Rechts" },
-    { key = "PageUp",   suffix = "-PageUp",   label = "Bild auf", bind = "PAGEUP",   void = "PAGEUP" },
-    { key = "PageDown", suffix = "-PageDown", label = "Bild ab",  bind = "PAGEDOWN", void = "PAGEDOWN" },
-    { key = "5", suffix = "5", label = "Taste 5", void = "BUTTON5" },
-    { key = "4", suffix = "4", label = "Taste 4", void = "BUTTON4" },
+    { key = "PageUp",   suffix = "-PageUp",   label = "Oben vorn", bind = "PAGEUP",   void = "PAGEUP" },
+    { key = "PageDown", suffix = "-PageDown", label = "Oben hinten", bind = "PAGEDOWN", void = "PAGEDOWN" },
+    { key = "5", suffix = "5", label = "Seite vorn", void = "BUTTON5" },
+    { key = "4", suffix = "4", label = "Seite hinten", void = "BUTTON4" },
     { key = "3", suffix = "3", label = "Mitte",   void = "BUTTON3" },
 }
 local KINDS = { "spell", "item", "macro", "macrotext" } -- Attribute, die eine Bindung setzen kann
 local SLOT, GAP, LABEL_W = 32, 4, 44 -- LABEL_W: Einzug der Formen-Leiste
-local ROW_W, BAR_W = 60, 320           -- Breite der Tastennamen links, Breite der Bar
+local ROW_W, BAR_W = 76, 320           -- Breite der Tastennamen links, Breite der Bar
 
 local CDB      -- SlimFramesCharDB: { bind = { [prefix .. key] = {kind, id, name} },
                --   forms = { [0] = Feind-Grundbelegung, [n] = Feind in Form n }, pos }
@@ -103,16 +104,21 @@ end
 ------------------------------------------------------------------------
 -- Secure-Attribute auf den Frames
 ------------------------------------------------------------------------
--- Beim Betreten Bild auf/ab (mit allen Modifiern) auf den Frame legen, beim Verlassen loesen
+-- Bild auf/ab kommen von G HUB (Maustasten G7/G8): G HUB laesst gehaltene Modifier beim Senden
+-- kurz los, im Klick ist also kein Modifier mehr gedrueckt. Die Tastenbelegung (STRG-BILDAUF)
+-- waehlt WoW aber noch richtig. Darum jede Kombination direkt auf eine eigene Taste binden
+-- ("ctrlPageUp"); die Attribute dazu tragen "*" als Vorsatz (unabhaengig vom Modifier im Klick).
+
+-- Beim Betreten Bild auf/ab (je Modifier eine eigene Taste) auf den Frame legen, beim Verlassen loesen
 local function EnterSnippet()
     local lines = { "local name = self:GetName()" }
     for _, k in ipairs(KEYS) do
         if k.bind then
-            -- je Modifier nur, wenn genau diese Kombination belegt ist (Attribut slim-shift-PageUp ...)
+            lines[#lines + 1] = ('if self:GetAttribute("slim-%s") then'):format(k.key)
             for _, m in ipairs(MODS) do
-                lines[#lines + 1] = ('if self:GetAttribute("slim-%s%s") then self:SetBindingClick(true, "%s%s", name, "%s") end')
-                    :format(m.prefix, k.key, m.key, k.bind, k.key)
+                lines[#lines + 1] = ('  self:SetBindingClick(true, "%s%s", name, "%s%s")'):format(m.key, k.bind, m.name, k.key)
             end
+            lines[#lines + 1] = "end"
         end
     end
     return table.concat(lines, "\n")
@@ -136,8 +142,15 @@ local function Suffix(k, harm)
     return harm and ("-harm" .. k.key) or k.suffix
 end
 
+-- Vorsatz und Endung der Attribute eines Felds; Bild auf/ab: "*" + eigene Taste je Modifier
+-- (*type-ctrlPageUp, Feind *type-harmctrlPageUp), siehe EnterSnippet
+local function AttrNames(mod, k, harm)
+    if k.bind then return "*", "-" .. (harm and "harm" or "") .. mod.name .. k.key end
+    return mod.prefix, Suffix(k, harm)
+end
+
 local function SetSlot(f, mod, k, b, harm)
-    local s, suf = mod.prefix, Suffix(k, harm)
+    local s, suf = AttrNames(mod, k, harm)
     for _, kind in ipairs(KINDS) do f:SetAttribute(s .. kind .. suf, nil) end
     if not b then
         f:SetAttribute(s .. "type" .. suf, nil)
@@ -253,19 +266,22 @@ local function ApplyVoid()
     ClearOverrideBindings(void)
     for _, k in ipairs(KEYS) do
         if k.void then
-            local suf = "-Void" .. k.key
             for _, mod in ipairs(MODS) do
+                -- Bild auf/ab: "*" + eigene Taste je Modifier (ctrlVoidPageUp), sonst Modifier im Klick
+                local pre, suf = mod.prefix, "-Void" .. k.key
+                if k.bind then pre, suf = "*", "-" .. mod.name .. "Void" .. k.key end
                 local id = SlotId(mod, k)
                 local attr, value
                 if not IsReserved(mod, k) then -- Taste 4 ohne Modifier bleibt Autolaufen
                     attr, value = VoidAction(CDB.bind[id], CDB.forms[0][id], FormOverrides(id))
                 end
-                void:SetAttribute(mod.prefix .. "type" .. suf, attr and "macro" or nil)
-                void:SetAttribute(mod.prefix .. "macro" .. suf, attr == "macro" and value or nil)
-                void:SetAttribute(mod.prefix .. "macrotext" .. suf, attr == "macrotext" and value or nil)
+                void:SetAttribute(pre .. "type" .. suf, attr and "macro" or nil)
+                void:SetAttribute(pre .. "macro" .. suf, attr == "macro" and value or nil)
+                void:SetAttribute(pre .. "macrotext" .. suf, attr == "macrotext" and value or nil)
                 -- nur genau diese Kombination belegen; freie behalten ihre WoW-Belegung
                 if attr then
-                    SetOverrideBindingClick(void, false, mod.key .. k.void, "SlimFrames_VoidCast", "Void" .. k.key)
+                    SetOverrideBindingClick(void, false, mod.key .. k.void, "SlimFrames_VoidCast",
+                        (k.bind and mod.name or "") .. "Void" .. k.key)
                 end
             end
         end
@@ -283,16 +299,27 @@ local function ApplyBindings()
         f:SetAttribute("*type1", nil)
         f:SetAttribute("*type2", nil)
         -- Angreifbare Einheit: Blizzard lenkt jede Taste auf ihre Feind-Belegung um
-        for _, k in ipairs(KEYS) do f:SetAttribute("*harmbutton" .. k.suffix, "harm" .. k.key) end
+        for _, k in ipairs(KEYS) do
+            if k.bind then -- eigene Tasten je Modifier (ctrlPageUp -> harmctrlPageUp)
+                for _, mod in ipairs(MODS) do
+                    f:SetAttribute("*harmbutton-" .. mod.name .. k.key, "harm" .. mod.name .. k.key)
+                end
+            else
+                f:SetAttribute("*harmbutton" .. k.suffix, "harm" .. k.key)
+            end
+        end
         ApplySet(f, CDB.bind, false)
         ApplySet(f, nil, true)
-        -- Bild auf/ab nur in den Kombinationen abfangen, auf denen etwas liegt (Freund oder Feind)
+        -- Bild auf/ab beim Ueberfahren nur abfangen, wenn auf der Taste etwas liegt (Freund oder
+        -- Feind, irgendein Modifier; jede Kombination geht an ihre eigene Taste)
         for _, k in ipairs(KEYS) do
             if k.bind then
+                local used = false
                 for _, mod in ipairs(MODS) do
                     local id = SlotId(mod, k)
-                    f:SetAttribute("slim-" .. id, (CDB.bind[id] or AnyHarm(id)) and true or false)
+                    if CDB.bind[id] or AnyHarm(id) then used = true end
                 end
+                f:SetAttribute("slim-" .. k.key, used)
             end
         end
     end
@@ -391,6 +418,12 @@ local function SlotOnEnter(self)
         if action and action ~= "" then
             local name = _G["BINDING_NAME_" .. action] or action
             local used = CDB.bind[self.id] or AnyHarm(self.id)
+            if self.k.bind then -- Bild auf/ab: alle Varianten, sobald eine belegt ist
+                for _, m in ipairs(MODS) do
+                    local id = SlotId(m, self.k)
+                    if CDB.bind[id] or AnyHarm(id) then used = true end
+                end
+            end
             GameTooltip:AddLine((used and "Ersetzt ins Leere: " or "Ersetzt nach dem Belegen ins Leere: ") .. name, 1, 0.82, 0)
         end
     end
@@ -540,7 +573,7 @@ local function BuildBar()
         end
     end
 
-    local hint = Label(bar, "Fest ohne Modifier: Links = Ziel, Rechts = Menue, Taste 4 = Autolaufen", 10)
+    local hint = Label(bar, "Fest ohne Modifier: Links = Ziel, Rechts = Menue, Seite hinten = Autolaufen", 10)
     hint:SetPoint("BOTTOMLEFT", 8, 8)
     hint:SetWidth(w - 16)
     hint:SetJustifyH("LEFT")
@@ -553,6 +586,52 @@ end
 local function ToggleClickBar()
     if not bar then return end
     bar:SetShown(not bar:IsShown())
+end
+
+-- Diagnose (/slim clickdebug): bei jedem Klick auf Klick-Frames und ins Leere im Chat zeigen,
+-- welche Taste mit welchem Modifier ankommt und was Blizzard daraus aufloest
+local debugOn, debugHooked = false, false
+local debugEv = CreateFrame("Frame")
+local function Dbg(text) print("|cffffd200SlimFrames:|r " .. text) end
+
+local function DebugClick(self, button, down)
+    if not debugOn then return end
+    local suffix = SecureButton_GetButtonSuffix and SecureButton_GetButtonSuffix(button) or "?"
+    local mods = (IsShiftKeyDown() and "Shift " or "") .. (IsControlKeyDown() and "Strg " or "") .. (IsAltKeyDown() and "Alt " or "")
+    local raw = {}
+    for _, m in ipairs(MODS) do
+        local t = self:GetAttribute(m.prefix .. "type" .. suffix) or self:GetAttribute("*type-" .. m.name .. tostring(button))
+        if t then raw[#raw + 1] = (m.prefix == "" and "ohne" or m.prefix) .. "=" .. t end
+    end
+    Dbg(("Klick %s %s %s | gedrueckt: %s| belegt: %s"):format(self:GetName() or "?", tostring(button),
+        down and "runter" or "hoch", mods ~= "" and mods or "nichts ",
+        #raw > 0 and table.concat(raw, " ") or "-"))
+end
+
+debugEv:SetScript("OnEvent", function(_, event, a, b, c)
+    if event == "MODIFIER_STATE_CHANGED" then
+        Dbg(("Modifier %s %s"):format(tostring(a), b == 1 and "gedrueckt" or "losgelassen"))
+    else -- UNIT_SPELLCAST_START/SUCCEEDED: unit, castGUID, spellID (pcall: evtl. secret)
+        local ok, name = pcall(SpellName, c)
+        Dbg((event == "UNIT_SPELLCAST_START" and "Zauber beginnt: " or "Zauber gewirkt: ") .. tostring(ok and name or c))
+    end
+end)
+
+local function ToggleClickDebug()
+    debugOn = not debugOn
+    if debugOn and not debugHooked then
+        debugHooked = true
+        for _, key in ipairs(CLICK_FRAMES) do frames[key]:HookScript("PreClick", DebugClick) end
+        if void then void:HookScript("PreClick", DebugClick) end
+    end
+    if debugOn then
+        debugEv:RegisterEvent("MODIFIER_STATE_CHANGED")
+        debugEv:RegisterUnitEvent("UNIT_SPELLCAST_START", "player")
+        debugEv:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+    else
+        debugEv:UnregisterAllEvents()
+    end
+    Dbg("Klick-Diagnose " .. (debugOn and "an." or "aus."))
 end
 
 ------------------------------------------------------------------------
@@ -592,3 +671,4 @@ end
 -- fuer die anderen Dateien
 ns.SetupClickCast = SetupClickCast
 ns.ToggleClickBar = ToggleClickBar
+ns.ToggleClickDebug = ToggleClickDebug
