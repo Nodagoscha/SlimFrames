@@ -12,7 +12,7 @@
 --   Maus - aufs Ziel (Freund/Feind je nach Ziel) oder, ohne Ziel, auf mich.
 --   Aenderungen nur ausserhalb des Kampfs (Attribute sicherer Frames).
 --   SetupClickCast() nach dem Bauen der Frames, ToggleClickBar() (/slim click),
---   ToggleClickDebug() (/slim clickdebug)
+--   ToggleClickDebug() (/slim clickdebug); Spickzettel in ClickSheet.lua (nutzt die Click*-Exporte)
 --
 -- Inhalt (Abschnitte mit "----" markiert):
 --   Tabellen    CLICK_FRAMES, MODS (Spalten), KEYS (Zeilen), Datei-Locals (CDB, header, bar, void ...)
@@ -402,6 +402,7 @@ local function SetBinding(slot, b)
     Cur()[slot.id] = b
     ApplyBindings()
     RefreshBar()
+    ns.RefreshClickSheet() -- ClickSheet.lua (spaeter geladen)
     return true
 end
 
@@ -682,7 +683,17 @@ local function SetupClickCast()
     ev:RegisterEvent("UPDATE_SHAPESHIFT_FORMS")
 end
 
+local function ClickDB() return CDB end -- erst nach SetupClickCast gesetzt
+
 -- fuer die anderen Dateien
+ns.ClickMods = MODS
+ns.ClickKeys = KEYS
+ns.ClickSlotId = SlotId
+ns.ClickIsReserved = IsReserved
+ns.ClickReserved = RESERVED
+ns.ClickBindingIcon = BindingIcon
+ns.ClickSpellName = SpellName
+ns.ClickDB = ClickDB
 ns.SetupClickCast = SetupClickCast
 ns.ToggleClickBar = ToggleClickBar
 ns.ToggleClickDebug = ToggleClickDebug

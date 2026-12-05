@@ -1,7 +1,7 @@
 -- SlimFrames: Start und globale Events, /slim
 --   ADDON_LOADED: gespeicherte Einstellungen laden; PLAYER_LOGIN: Frames bauen.
 --   Danach: Kampf an/aus, Ziel, Erholung, Gruppe/Leiter, PvP-Flag.
---   /slim = Fenster, /slim test = Testmodus, /slim click = Klick-Zauber, /slim reset = Positionen zuruecksetzen
+--   /slim = Fenster, /slim test = Testmodus, /slim click = Klick-Zauber, /slim spick = Spickzettel dazu, /slim reset = Positionen zuruecksetzen
 
 local ADDON, ns = ...
 local S = ns.state
@@ -16,6 +16,7 @@ local CreateHots = ns.CreateHots -- Hots.lua
 local ResetAllPositions = ns.ResetAllPositions -- Mover.lua
 local CreateUnitFrame, EndModes, HideBlizzard, SetTestMode, Update = ns.CreateUnitFrame, ns.EndModes, ns.HideBlizzard, ns.SetTestMode, ns.Update -- UnitFrame.lua
 local SetupClickCast, ToggleClickBar, ToggleClickDebug = ns.SetupClickCast, ns.ToggleClickBar, ns.ToggleClickDebug -- ClickCast.lua
+local SetupClickSheet, ToggleClickSheet = ns.SetupClickSheet, ns.ToggleClickSheet -- ClickSheet.lua
 local BuildPanel, RefreshPanel, TogglePanel = ns.BuildPanel, ns.RefreshPanel, ns.TogglePanel -- Config.lua
 
 -- Einstellungen laden: gespeicherte Werte in die feste DB-Tabelle (siehe Core.lua), fehlende
@@ -48,6 +49,7 @@ local function BuildFrames()
     HideBlizzard()
     for _, f in pairs(frames) do Update(f) end
     SetupClickCast() -- Klick-Zauber auf Player, Ziel und Gruppe
+    SetupClickSheet() -- Spickzettel (braucht die Klick-Daten)
     BuildPanel()
 end
 
@@ -111,6 +113,8 @@ SlashCmdList["SLIMFRAMES"] = function(msg)
         ResetAllPositions()
     elseif msg == "click" then
         ToggleClickBar()
+    elseif msg == "spick" then
+        ToggleClickSheet()
     elseif msg == "clickdebug" then
         ToggleClickDebug()
     elseif msg == "test" then

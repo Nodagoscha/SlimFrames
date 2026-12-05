@@ -10,7 +10,7 @@ nennt - den lesen, statt die ganze Datei. Tabelle der Dateien: README.md, Abschn
 
 - Gemeinsame Tabelle `ns`: Exporte am Dateiende (`ns.X = X`), Importe am Dateianfang
   (`local X = ns.X`, nur aus frueher geladenen Dateien). Aufrufe in spaeter geladene Dateien
-  zur Laufzeit ueber `ns.X(...)` (aktuell `ns.Update` in Layout, `ns.OpenFrameMenu` in Mover).
+  zur Laufzeit ueber `ns.X(...)` (aktuell `ns.Update` in Layout, `ns.OpenFrameMenu` in Mover, `ns.RefreshClickSheet` in ClickCast).
 - Laufzeit-Zustand fuer mehrere Dateien in `ns.state` (`S.unlocked`, `S.testMode`, `S.pendingApply`,
   `S.blockCapsPending`). `DB` ist immer dieselbe Tabelle (Init.lua kopiert SavedVariables hinein).
 - Frame-Felder: `f.key` (Frame-Name: LAYOUT, FADING, frames, DB.pos), `f.unit` (WoW-Einheit; bei
