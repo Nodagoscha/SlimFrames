@@ -166,7 +166,7 @@ end
 
 local function SetClassIcon(f, class)
     local tex = f.classIcon
-    local name = IsPartyUnit(f.unit) and DB.classIcon and class and CLASS_ICON_NAMES[class]
+    local name = IsPartyUnit(f.key) and DB.classIcon and class and CLASS_ICON_NAMES[class]
     if not name then tex:Hide() return end
     tex:SetTexture("Interface\\Icons\\ClassIcon_" .. name)
     tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)

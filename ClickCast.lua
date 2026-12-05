@@ -1,0 +1,594 @@
+-- SlimFrames: eigenes Klick-Casting auf Player, Ziel und Gruppe (party0-4)
+--   Zwei Belegungen: Freund und Feind (angreifbare Einheit; Blizzards "harmbutton" lenkt
+--   jede Taste dann auf die Feind-Attribute um, auch im Kampf). Feind zusaetzlich je
+--   Form/Haltung (Baer, Katze, Kampfhaltung, Verstohlenheit ...): Makrotext mit [form:n].
+--   Bindungen je Charakter (SlimFramesCharDB): Modifier (ohne/Shift/Strg/Alt) x Taste
+--   (Links, Rechts, Mitte, Maustaste 4/5, Bild auf/ab). Bild auf/ab wirken nur, solange die Maus
+--   ueber dem Frame ist (Override-Bindings ueber Secure-Wrapper, auch im Kampf).
+--   Einrichten: Bar (/slim click) mit Umschalter Freund/Feind, Zeile je Taste, Spalte je Modifier; Zauber, Gegenstaende, Makros
+--   hineinziehen, Rechtsklick entfernt, Herausziehen nimmt auf den Cursor.
+--   Fest ohne Modifier (Felder ausgegraut): Links = Ziel, Rechts = Menue, Taste 4 = Autolaufen.
+--   Ins Leere (ApplyVoid): Mitte, Taste 4/5, Bild auf/ab wirken auch ohne Frame unter der Maus -
+--   aufs Ziel (Freund/Feind je nach Ziel) oder, ohne Ziel, auf mich.
+--   Aenderungen nur ausserhalb des Kampfs (Attribute sicherer Frames).
+--   SetupClickCast() nach dem Bauen der Frames, ToggleClickBar() (/slim click)
+
+local ADDON, ns = ...
+local FLAT, FONT, frames = ns.FLAT, ns.FONT, ns.frames -- Core.lua
+local NotInCombat = ns.NotInCombat -- UnitFrame.lua
+
+local CLICK_FRAMES = { "player", "target", "party0", "party1", "party2", "party3", "party4" }
+-- prefix: Secure-Attribute; key: Vorsatz der WoW-Tastenbelegung
+local MODS = {
+    { prefix = "",       key = "",       label = "ohne" },
+    { prefix = "shift-", key = "SHIFT-", label = "Shift" },
+    { prefix = "ctrl-",  key = "CTRL-",  label = "Strg" },
+    { prefix = "alt-",   key = "ALT-",   label = "Alt" },
+}
+-- suffix: Endung der Secure-Attribute (type1, type-PageUp ...); bind: Taste fuer Override-Bindings
+-- beim Ueberfahren eines Frames; void: Taste, die auch ins Leere wirkt (siehe ApplyVoid)
+-- Reihenfolge = Zeilen in der Bar
+local KEYS = {
+    { key = "1", suffix = "1", label = "Links" },
+    { key = "2", suffix = "2", label = "Rechts" },
+    { key = "PageUp",   suffix = "-PageUp",   label = "Bild auf", bind = "PAGEUP",   void = "PAGEUP" },
+    { key = "PageDown", suffix = "-PageDown", label = "Bild ab",  bind = "PAGEDOWN", void = "PAGEDOWN" },
+    { key = "5", suffix = "5", label = "Taste 5", void = "BUTTON5" },
+    { key = "4", suffix = "4", label = "Taste 4", void = "BUTTON4" },
+    { key = "3", suffix = "3", label = "Mitte",   void = "BUTTON3" },
+}
+local KINDS = { "spell", "item", "macro", "macrotext" } -- Attribute, die eine Bindung setzen kann
+local SLOT, GAP, LABEL_W = 32, 4, 44 -- LABEL_W: Einzug der Formen-Leiste
+local ROW_W, BAR_W = 60, 320           -- Breite der Tastennamen links, Breite der Bar
+
+local CDB      -- SlimFramesCharDB: { bind = { [prefix .. key] = {kind, id, name} },
+               --   forms = { [0] = Feind-Grundbelegung, [n] = Feind in Form n }, pos }
+local header   -- SecureHandler fuer die Enter/Leave-Wrapper
+local bar      -- Einrichtungs-Bar
+local pending  -- Anwenden im Kampf verschoben
+local void     -- unsichtbarer Secure-Button fuer Klicks ins Leere
+local numForms = 0 -- Formen/Haltungen des Charakters (Druide, Krieger, Schurke: Verstohlenheit ...)
+
+------------------------------------------------------------------------
+-- Daten
+------------------------------------------------------------------------
+local function SlotId(mod, k) return mod.prefix .. k.key end
+
+-- Fest belegt ohne Modifier (nicht belegbar): Links = Ziel, Rechts = Menue, Taste 4 = Autolaufen
+local RESERVED = { ["1"] = "Ziel waehlen", ["2"] = "Menue", ["4"] = "Autolaufen" }
+local function IsReserved(mod, k)
+    return mod.prefix == "" and RESERVED[k.key] ~= nil
+end
+
+local function SpellName(id)
+    if C_Spell and C_Spell.GetSpellName then return C_Spell.GetSpellName(id) end
+    return GetSpellInfo and (GetSpellInfo(id))
+end
+
+local function BindingIcon(b)
+    if not b then return nil end
+    if b.kind == "spell" then
+        return C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(b.id) or (GetSpellTexture and GetSpellTexture(b.id))
+    elseif b.kind == "item" then
+        return C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(b.id) or (GetItemIcon and GetItemIcon(b.id))
+    elseif b.kind == "macro" then
+        local _, icon = GetMacroInfo(b.name)
+        return icon
+    end
+end
+
+-- Was gerade am Cursor haengt, als Bindung (nil = nichts Brauchbares)
+local function CursorBinding()
+    local kind, a, _, d = GetCursorInfo()
+    if kind == "spell" and type(d) == "number" then
+        return { kind = "spell", id = d, name = SpellName(d) }
+    elseif kind == "item" and a then
+        return { kind = "item", id = a }
+    elseif kind == "macro" and a then
+        local name = GetMacroInfo(a)
+        if name then return { kind = "macro", name = name } end
+    end
+end
+
+local function PickupBinding(b)
+    if b.kind == "spell" then
+        if C_Spell and C_Spell.PickupSpell then C_Spell.PickupSpell(b.id) elseif PickupSpell then PickupSpell(b.id) end
+    elseif b.kind == "item" then
+        if C_Item and C_Item.PickupItem then C_Item.PickupItem(b.id) elseif PickupItem then PickupItem(b.id) end
+    elseif b.kind == "macro" then
+        PickupMacro(b.name)
+    end
+end
+
+------------------------------------------------------------------------
+-- Secure-Attribute auf den Frames
+------------------------------------------------------------------------
+-- Beim Betreten Bild auf/ab (mit allen Modifiern) auf den Frame legen, beim Verlassen loesen
+local function EnterSnippet()
+    local lines = { "local name = self:GetName()" }
+    for _, k in ipairs(KEYS) do
+        if k.bind then
+            -- je Modifier nur, wenn genau diese Kombination belegt ist (Attribut slim-shift-PageUp ...)
+            for _, m in ipairs(MODS) do
+                lines[#lines + 1] = ('if self:GetAttribute("slim-%s%s") then self:SetBindingClick(true, "%s%s", name, "%s") end')
+                    :format(m.prefix, k.key, m.key, k.bind, k.key)
+            end
+        end
+    end
+    return table.concat(lines, "\n")
+end
+
+local function WrapFrames()
+    if header then return end
+    header = CreateFrame("Frame", nil, UIParent, "SecureHandlerBaseTemplate")
+    local enter = EnterSnippet()
+    for _, key in ipairs(CLICK_FRAMES) do
+        local f = frames[key]
+        SecureHandlerWrapScript(f, "OnEnter", header, enter)
+        SecureHandlerWrapScript(f, "OnLeave", header, "self:ClearBindings()")
+        SecureHandlerWrapScript(f, "OnHide", header, "self:ClearBindings()")
+    end
+end
+
+-- Endung der Attribute: Freund wie die Taste (type1, type-PageUp), Feind ueber die von
+-- "harmbutton" umgelenkte Taste (type-harm1, type-harmPageUp)
+local function Suffix(k, harm)
+    return harm and ("-harm" .. k.key) or k.suffix
+end
+
+local function SetSlot(f, mod, k, b, harm)
+    local s, suf = mod.prefix, Suffix(k, harm)
+    for _, kind in ipairs(KINDS) do f:SetAttribute(s .. kind .. suf, nil) end
+    if not b then
+        f:SetAttribute(s .. "type" .. suf, nil)
+        return
+    end
+    if b.kind == "macrotext" then -- erzeugter Makrotext (Feind je Form)
+        f:SetAttribute(s .. "type" .. suf, "macro")
+        f:SetAttribute(s .. "macrotext" .. suf, b.text)
+        return
+    end
+    f:SetAttribute(s .. "type" .. suf, b.kind)
+    f:SetAttribute(s .. b.kind .. suf, b.kind == "macro" and b.name or b.kind == "item" and ("item:" .. b.id) or b.id)
+end
+
+-- Name fuer /use: Zauber mit Rang, Gegenstand als item:ID (Makros gehen nicht)
+local function Token(b)
+    if b.kind == "item" then return "item:" .. b.id end
+    local name = SpellName(b.id) or b.name
+    if not name then return nil end
+    local sub = C_Spell and C_Spell.GetSpellSubtext and C_Spell.GetSpellSubtext(b.id)
+        or GetSpellSubtext and GetSpellSubtext(b.id)
+    if sub and sub ~= "" then name = name .. "(" .. sub .. ")" end -- genau dieser Rang
+    return name
+end
+
+-- Feind-Belegung einer Form (0 = Grundbelegung fuer alle Formen)
+local function HarmSet(form)
+    local t = CDB.forms[form]
+    if not t then t = {}; CDB.forms[form] = t end
+    return t
+end
+
+-- Eigene Feind-Belegungen einzelner Formen fuer ein Feld: { {form, token}, ... }
+local function FormOverrides(id)
+    local list = {}
+    for i = 1, numForms do
+        local b = CDB.forms[i] and CDB.forms[i][id]
+        local t = b and b.kind ~= "macro" and Token(b)
+        if t then list[#list + 1] = { i, t } end
+    end
+    return list
+end
+
+local function AnyHarm(id)
+    for i = 0, numForms do
+        if CDB.forms[i] and CDB.forms[i][id] then return true end
+    end
+    return false
+end
+
+-- Feind-Feld auf dem Frame: ohne Form-Belegung direkt, sonst Makrotext mit [form:n]; Formen
+-- ohne eigene Belegung (und "keine Form") fallen auf die Grundbelegung zurueck
+local function HarmSlot(id)
+    local def = CDB.forms[0][id]
+    local ov = FormOverrides(id)
+    if #ov == 0 then return def end
+    local parts = {}
+    for _, o in ipairs(ov) do parts[#parts + 1] = "[@mouseover,form:" .. o[1] .. "] " .. o[2] end
+    local t = def and def.kind ~= "macro" and Token(def)
+    if t then parts[#parts + 1] = "[@mouseover] " .. t end
+    return { kind = "macrotext", text = "/use " .. table.concat(parts, "; ") }
+end
+
+-- Eine Belegung (Freund oder Feind) auf einen Frame legen
+local function ApplySet(f, set, harm)
+    for _, mod in ipairs(MODS) do
+        for _, k in ipairs(KEYS) do
+            if IsReserved(mod, k) then
+                SetSlot(f, mod, k, nil, harm)
+                -- Taste 4 bleibt frei: auf dem Frame passiert nichts, ins Leere laeuft WoWs Autolaufen
+                f:SetAttribute("type" .. Suffix(k, harm), k.key == "1" and "target" or k.key == "2" and "togglemenu" or nil)
+            else
+                local id = SlotId(mod, k)
+                local b -- nicht "harm and ... or set[id]": leeres Feind-Feld ergaebe set[id] mit set = nil
+                if harm then b = HarmSlot(id) else b = set[id] end
+                SetSlot(f, mod, k, b, harm)
+            end
+        end
+    end
+end
+
+------------------------------------------------------------------------
+-- Ins Leere (Maus ueber keinem Frame): Mitte, Taste 4/5, Bild auf/ab sind fest belegt und
+-- loesen einen Makrotext aus: feindliches Ziel -> Feind-Belegung aufs Ziel, freundliches Ziel ->
+-- Freund-Belegung aufs Ziel, sonst (kein Ziel, oder Feind ohne Feind-Belegung) -> Freund auf mich.
+-- Feind je Form wie auf den Frames ([form:n], sonst Grundbelegung).
+-- Nur Kombinationen (Modifier + Taste), auf denen etwas liegt, werden belegt. Ueber einem Frame gewinnt dessen eigene
+-- Bindung (Mausklick geht an den Frame, Bild auf/ab ueber die Hover-Bindung mit Vorrang).
+------------------------------------------------------------------------
+-- Attribut ("macro" = Makroname, "macrotext") und Wert fuer eine Taste ins Leere; nil = nichts
+local function VoidAction(friend, harm, ov)
+    if friend and friend.kind == "macro" then return "macro", friend.name end -- Makro zielt selbst
+    if not friend and #ov == 0 and harm and harm.kind == "macro" then return "macro", harm.name end
+    local parts = {}
+    for _, o in ipairs(ov) do parts[#parts + 1] = "[@target,harm,nodead,form:" .. o[1] .. "] " .. o[2] end
+    local h = harm and harm.kind ~= "macro" and Token(harm)
+    if h then parts[#parts + 1] = "[@target,harm,nodead] " .. h end
+    local f = friend and Token(friend)
+    if f then
+        parts[#parts + 1] = "[@target,help] " .. f
+        parts[#parts + 1] = "[@player] " .. f
+    end
+    if #parts == 0 then return nil end
+    return "macrotext", "/use " .. table.concat(parts, "; ")
+end
+
+local function ApplyVoid()
+    if not void then
+        void = CreateFrame("Button", "SlimFrames_VoidCast", UIParent, "SecureActionButtonTemplate")
+        void:SetAttribute("useOnKeyDown", false) -- wie die Frames: beim Loslassen
+        void:RegisterForClicks("AnyUp")
+    end
+    ClearOverrideBindings(void)
+    for _, k in ipairs(KEYS) do
+        if k.void then
+            local suf = "-Void" .. k.key
+            for _, mod in ipairs(MODS) do
+                local id = SlotId(mod, k)
+                local attr, value
+                if not IsReserved(mod, k) then -- Taste 4 ohne Modifier bleibt Autolaufen
+                    attr, value = VoidAction(CDB.bind[id], CDB.forms[0][id], FormOverrides(id))
+                end
+                void:SetAttribute(mod.prefix .. "type" .. suf, attr and "macro" or nil)
+                void:SetAttribute(mod.prefix .. "macro" .. suf, attr == "macro" and value or nil)
+                void:SetAttribute(mod.prefix .. "macrotext" .. suf, attr == "macrotext" and value or nil)
+                -- nur genau diese Kombination belegen; freie behalten ihre WoW-Belegung
+                if attr then
+                    SetOverrideBindingClick(void, false, mod.key .. k.void, "SlimFrames_VoidCast", "Void" .. k.key)
+                end
+            end
+        end
+    end
+end
+
+-- Alle Bindungen auf alle Klick-Frames legen (nur ausserhalb des Kampfs)
+local function ApplyBindings()
+    if InCombatLockdown() then pending = true return end
+    pending = false
+    WrapFrames()
+    for _, key in ipairs(CLICK_FRAMES) do
+        local f = frames[key]
+        -- Standard aus CreateUnitFrame (Ziel/Menue mit jedem Modifier) gilt hier nicht
+        f:SetAttribute("*type1", nil)
+        f:SetAttribute("*type2", nil)
+        -- Angreifbare Einheit: Blizzard lenkt jede Taste auf ihre Feind-Belegung um
+        for _, k in ipairs(KEYS) do f:SetAttribute("*harmbutton" .. k.suffix, "harm" .. k.key) end
+        ApplySet(f, CDB.bind, false)
+        ApplySet(f, nil, true)
+        -- Bild auf/ab nur in den Kombinationen abfangen, auf denen etwas liegt (Freund oder Feind)
+        for _, k in ipairs(KEYS) do
+            if k.bind then
+                for _, mod in ipairs(MODS) do
+                    local id = SlotId(mod, k)
+                    f:SetAttribute("slim-" .. id, (CDB.bind[id] or AnyHarm(id)) and true or false)
+                end
+            end
+        end
+    end
+    ApplyVoid()
+end
+
+------------------------------------------------------------------------
+-- Bar zum Einrichten
+------------------------------------------------------------------------
+-- Belegung, die die Bar gerade zeigt (Freund, Feind-Grundbelegung oder Feind in einer Form)
+local function Cur()
+    return bar.harm and HarmSet(bar.form) or CDB.bind
+end
+
+-- In einer Form ohne eigene Belegung: geerbte Grundbelegung (blass gezeigt)
+local function Inherited(id)
+    if bar.harm and bar.form > 0 and not Cur()[id] then return CDB.forms[0][id] end
+end
+
+local function RefreshSlot(slot)
+    local b = Cur()[slot.id]
+    local inh = Inherited(slot.id)
+    local icon = BindingIcon(b or inh)
+    slot.icon:SetTexture(icon or nil)
+    slot.icon:SetShown(icon ~= nil)
+    local off = IsReserved(slot.mod, slot.k)
+    slot.icon:SetDesaturated(off or inh ~= nil)
+    slot.icon:SetAlpha(inh and 0.45 or 1)
+    slot:SetAlpha(off and 0.35 or 1)
+end
+
+-- Formen-Leiste: "Alle" + ein Symbol je Form; nur fuer Feind nutzbar (bei Freund ausgegraut)
+local function FormInfo(i)
+    local icon, _, _, spellID = GetShapeshiftFormInfo(i)
+    return icon, type(spellID) == "number" and SpellName(spellID) or ("Form " .. i)
+end
+
+local function RefreshForms()
+    if bar.form > numForms then bar.form = 0 end
+    for i, btn in pairs(bar.forms) do
+        local exists = i <= numForms
+        btn:SetShown(exists) -- nur Formen, die der Charakter hat
+        if exists then
+            if i > 0 then btn.icon:SetTexture((FormInfo(i))) end
+            local sel = bar.harm and i == bar.form
+            btn.bg:SetColorTexture(sel and 1 or 0, sel and 0.82 or 0, 0, 1)
+            btn:SetAlpha(bar.harm and 1 or 0.35)
+        end
+    end
+end
+
+local function RefreshBar()
+    if not bar then return end
+    for _, slot in ipairs(bar.slots) do RefreshSlot(slot) end
+    RefreshForms()
+    for _, tab in ipairs(bar.tabs) do
+        local on = tab.harm == bar.harm
+        tab.bg:SetColorTexture(on and 0.25 or 0.1, on and 0.25 or 0.1, on and 0.28 or 0.12, 1)
+        tab.text:SetTextColor(unpack(on and tab.color or { 0.6, 0.6, 0.6 }))
+    end
+end
+
+local function SetBinding(slot, b)
+    if not NotInCombat() then return false end
+    Cur()[slot.id] = b
+    ApplyBindings()
+    RefreshBar()
+    return true
+end
+
+local function DropOnSlot(slot)
+    if IsReserved(slot.mod, slot.k) then return end
+    local b = CursorBinding()
+    if not b then
+        if GetCursorInfo() then print("|cffffd200SlimFrames:|r Nur Zauber, Gegenstaende und Makros.") end
+        return
+    end
+    local old = Cur()[slot.id]
+    if SetBinding(slot, b) then
+        ClearCursor()
+        if old then PickupBinding(old) end -- Tauschen wie auf der Aktionsleiste
+    end
+end
+
+local function SlotOnEnter(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    local b = Cur()[self.id] or Inherited(self.id)
+    if b and b.kind == "spell" then GameTooltip:SetSpellByID(b.id)
+    elseif b and b.kind == "item" then GameTooltip:SetItemByID(b.id)
+    elseif b then GameTooltip:SetText(b.name) GameTooltip:AddLine("Makro", 1, 1, 1)
+    else GameTooltip:SetText(self.mod.label .. " + " .. self.k.label) end
+    GameTooltip:AddLine(not bar.harm and "Freund" or bar.form == 0 and "Feind, alle Formen"
+        or ("Feind in " .. select(2, FormInfo(bar.form))), 0.6, 0.6, 0.6)
+    if self.k.void and not IsReserved(self.mod, self.k) then -- ins Leere ersetzt die Kombination die normale WoW-Belegung
+        local action = GetBindingAction(self.mod.key .. self.k.void)
+        if action and action ~= "" then
+            local name = _G["BINDING_NAME_" .. action] or action
+            local used = CDB.bind[self.id] or AnyHarm(self.id)
+            GameTooltip:AddLine((used and "Ersetzt ins Leere: " or "Ersetzt nach dem Belegen ins Leere: ") .. name, 1, 0.82, 0)
+        end
+    end
+    if Inherited(self.id) then GameTooltip:AddLine("Geerbt aus \"Alle\" - hineinziehen belegt nur diese Form", 0.6, 0.6, 0.6) end
+    if IsReserved(self.mod, self.k) then
+        GameTooltip:AddLine("Fest: " .. RESERVED[self.k.key], 1, 0.3, 0.3)
+    else
+        GameTooltip:AddLine("Hineinziehen = belegen, Rechtsklick = leeren", 0.6, 0.6, 0.6)
+    end
+    GameTooltip:Show()
+end
+
+local function CreateSlot(parent, mod, k, x, y)
+    local slot = CreateFrame("Button", nil, parent)
+    slot:SetSize(SLOT, SLOT)
+    slot:SetPoint("TOPLEFT", x, y)
+    slot.mod, slot.k, slot.id = mod, k, SlotId(mod, k)
+    local bg = slot:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0, 0, 0, 0.8)
+    slot.icon = slot:CreateTexture(nil, "ARTWORK")
+    slot.icon:SetPoint("TOPLEFT", 1, -1); slot.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+    slot.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    slot:SetHighlightTexture(FLAT)
+    slot:GetHighlightTexture():SetVertexColor(1, 1, 1, 0.15)
+    slot:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    slot:RegisterForDrag("LeftButton")
+    slot:SetScript("OnReceiveDrag", DropOnSlot)
+    slot:SetScript("OnClick", function(self, button)
+        if GetCursorInfo() then DropOnSlot(self)
+        elseif button == "RightButton" and not IsReserved(self.mod, self.k) then SetBinding(self, nil) end
+    end)
+    slot:SetScript("OnDragStart", function(self)
+        local b = Cur()[self.id]
+        if not b or IsReserved(self.mod, self.k) then return end
+        if SetBinding(self, nil) then PickupBinding(b) end
+    end)
+    slot:SetScript("OnEnter", SlotOnEnter)
+    slot:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    return slot
+end
+
+local function Label(parent, text, size)
+    local fs = parent:CreateFontString(nil, "OVERLAY")
+    fs:SetFont(FONT, size or 10, "")
+    fs:SetText(text)
+    return fs
+end
+
+local function BuildBar()
+    local w = BAR_W
+    local h = 76 + #KEYS * (SLOT + GAP) + 40
+    bar = CreateFrame("Frame", "SlimFrames_ClickBar", UIParent, "BackdropTemplate")
+    bar:SetSize(w, h)
+    bar:SetFrameStrata("DIALOG")
+    bar:SetBackdrop({ bgFile = FLAT, edgeFile = FLAT, edgeSize = 1 })
+    bar:SetBackdropColor(0.05, 0.05, 0.07, 0.92)
+    bar:SetBackdropBorderColor(0, 0, 0, 1)
+    bar:SetMovable(true); bar:EnableMouse(true); bar:SetClampedToScreen(true)
+    bar:RegisterForDrag("LeftButton")
+    bar:SetScript("OnDragStart", bar.StartMoving)
+    bar:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local p, _, rp, x, y = self:GetPoint()
+        CDB.pos = { p, rp, x, y }
+    end)
+    local pos = CDB.pos
+    if pos then bar:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4]) else bar:SetPoint("CENTER", 0, 120) end
+    tinsert(UISpecialFrames, "SlimFrames_ClickBar") -- Escape schliesst
+
+    local title = Label(bar, "Klick-Zauber", 12)
+    title:SetPoint("TOPLEFT", 8, -8)
+    local close = CreateFrame("Button", nil, bar, "UIPanelCloseButton")
+    close:SetPoint("TOPRIGHT", 2, 2)
+
+    -- Umschalter Freund/Feind: beide Belegungen gelten gleichzeitig, die Bar zeigt eine davon
+    bar.harm = false
+    bar.tabs = {}
+    for i, def in ipairs({ { harm = false, label = "Freund", color = { 0.4, 1, 0.4 } },
+                           { harm = true,  label = "Feind",  color = { 1, 0.35, 0.35 } } }) do
+        local tab = CreateFrame("Button", nil, bar)
+        tab:SetSize(56, 18)
+        tab:SetPoint("TOPLEFT", 104 + (i - 1) * 60, -6)
+        tab.harm, tab.color = def.harm, def.color
+        tab.bg = tab:CreateTexture(nil, "BACKGROUND")
+        tab.bg:SetAllPoints()
+        tab.text = Label(tab, def.label, 11)
+        tab.text:SetPoint("CENTER")
+        tab:SetScript("OnClick", function(self)
+            bar.harm = self.harm
+            RefreshBar()
+        end)
+        bar.tabs[i] = tab
+    end
+
+    -- Formen: Feind-Belegung je Form; "Alle" gilt in jeder Form ohne eigene Belegung
+    bar.form = 0
+    bar.forms = {}
+    local formLabel = Label(bar, "Form", 11)
+    formLabel:SetPoint("TOPLEFT", 8, -34)
+    for i = 0, 9 do
+        local btn = CreateFrame("Button", nil, bar)
+        btn:SetSize(i == 0 and 36 or 22, 22)
+        btn:SetPoint("TOPLEFT", LABEL_W + (i == 0 and 0 or 40 + (i - 1) * 26), -30)
+        btn.bg = btn:CreateTexture(nil, "BACKGROUND")
+        btn.bg:SetAllPoints()
+        if i == 0 then
+            local inner = btn:CreateTexture(nil, "BORDER")
+            inner:SetPoint("TOPLEFT", 1, -1); inner:SetPoint("BOTTOMRIGHT", -1, 1)
+            inner:SetColorTexture(0.12, 0.12, 0.14, 1)
+            local t = Label(btn, "Alle", 11)
+            t:SetPoint("CENTER")
+        else
+            btn.icon = btn:CreateTexture(nil, "ARTWORK")
+            btn.icon:SetPoint("TOPLEFT", 1, -1); btn.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+            btn.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        end
+        btn:SetScript("OnClick", function()
+            if not bar.harm then return end
+            bar.form = i
+            RefreshBar()
+        end)
+        btn:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText(i == 0 and "Alle Formen" or select(2, FormInfo(i)))
+            GameTooltip:AddLine(bar.harm and (i == 0 and "Grundbelegung, gilt in jeder Form ohne eigene Belegung"
+                or "Eigene Feind-Belegung in dieser Form") or "Nur fuer die Feind-Belegung", 0.6, 0.6, 0.6)
+            GameTooltip:Show()
+        end)
+        btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        bar.forms[i] = btn
+    end
+
+    -- Raster: Zeilen = Tasten, Spalten = Modifier; als Block mittig
+    bar.slots = {}
+    local x0 = math.floor((w - ROW_W - #MODS * (SLOT + GAP) + GAP) / 2)
+    for c, mod in ipairs(MODS) do
+        local fs = Label(bar, mod.label, 11)
+        fs:SetPoint("BOTTOM", bar, "TOPLEFT", x0 + ROW_W + (c - 1) * (SLOT + GAP) + SLOT / 2, -68)
+    end
+    for r, k in ipairs(KEYS) do
+        local y = -72 - (r - 1) * (SLOT + GAP)
+        local fs = Label(bar, k.label, 11)
+        fs:SetPoint("LEFT", bar, "TOPLEFT", x0, y - SLOT / 2)
+        for c, mod in ipairs(MODS) do
+            bar.slots[#bar.slots + 1] = CreateSlot(bar, mod, k, x0 + ROW_W + (c - 1) * (SLOT + GAP), y)
+        end
+    end
+
+    local hint = Label(bar, "Fest ohne Modifier: Links = Ziel, Rechts = Menue, Taste 4 = Autolaufen", 10)
+    hint:SetPoint("BOTTOMLEFT", 8, 8)
+    hint:SetWidth(w - 16)
+    hint:SetJustifyH("LEFT")
+    hint:SetTextColor(0.6, 0.6, 0.6)
+
+    bar:SetScript("OnShow", RefreshBar)
+    bar:Hide()
+end
+
+local function ToggleClickBar()
+    if not bar then return end
+    bar:SetShown(not bar:IsShown())
+end
+
+------------------------------------------------------------------------
+-- Start
+------------------------------------------------------------------------
+local ev = CreateFrame("Frame")
+ev:SetScript("OnEvent", function(_, event)
+    if event == "UPDATE_SHAPESHIFT_FORMS" then
+        local n = GetNumShapeshiftForms() or 0
+        if n ~= numForms then -- neue Form gelernt
+            numForms = n
+            ApplyBindings()
+        end
+    end
+    if event == "PLAYER_REGEN_ENABLED" and pending then ApplyBindings() end
+    if bar and bar:IsShown() then RefreshBar() end -- Icons von Makros/Gegenstaenden nachladen
+end)
+
+local function SetupClickCast()
+    SlimFramesCharDB = SlimFramesCharDB or {}
+    CDB = SlimFramesCharDB
+    CDB.bind = CDB.bind or {} -- Freund (und alles, was weder Freund noch Feind ist)
+    -- Feind (angreifbare Einheit): [0] = alle Formen, [n] = Form n; alte Feind-Tabelle uebernehmen
+    CDB.forms = CDB.forms or { [0] = CDB.harm or {} }
+    CDB.forms[0] = CDB.forms[0] or {}
+    CDB.harm = nil
+    CDB.normal = nil -- alter Schalter "Normale Klicks" (jetzt immer fest)
+    numForms = GetNumShapeshiftForms() or 0
+    BuildBar()
+    ApplyBindings()
+    ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+    ev:RegisterEvent("UPDATE_MACROS")
+    ev:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+    ev:RegisterEvent("UPDATE_SHAPESHIFT_FORMS")
+end
+
+-- fuer die anderen Dateien
+ns.SetupClickCast = SetupClickCast
+ns.ToggleClickBar = ToggleClickBar

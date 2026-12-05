@@ -86,7 +86,7 @@ end
 -- Krone und PvP-Wappen (Markers.lua), die immer sichtbar bleiben muessen.
 local function PlaceCaps(f)
     local s = CapStyle()
-    local show = s.tex ~= nil and not IsPartyUnit(f.unit)
+    local show = s.tex ~= nil and not IsPartyUnit(f.key)
     local l, r = f.caps.left, f.caps.right
     l:SetShown(show); r:SetShown(show)
     if not show then return end

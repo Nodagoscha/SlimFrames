@@ -281,17 +281,17 @@ end
 ------------------------------------------------------------------------
 local FRAME_TITLES = {
     player = "Spieler", pet = "Begleiter", target = "Ziel", targettarget = "Ziel des Ziels", focus = "Fokus",
-    party1 = "Gruppe", party2 = "Gruppe", party3 = "Gruppe", party4 = "Gruppe",
+    party0 = "Gruppe (ich)", party1 = "Gruppe", party2 = "Gruppe", party3 = "Gruppe", party4 = "Gruppe",
 }
 
 local function OpenFrameMenu(f)
     if not (MenuUtil and MenuUtil.CreateContextMenu) then return end
     MenuUtil.CreateContextMenu(f.mover, function(_, menu)
-        menu:CreateTitle(FRAME_TITLES[f.unit] or f.unit)
+        menu:CreateTitle(FRAME_TITLES[f.key] or f.key)
         menu:CreateButton("Horizontal zentrieren", function() CenterFrame(f, true, false) end)
         menu:CreateButton("Vertikal zentrieren", function() CenterFrame(f, false, true) end)
         local reset = menu:CreateButton("Position zuruecksetzen", function() ResetFramePosition(f) end)
-        reset:SetEnabled(DB.pos[MoveRoot(f).unit] ~= nil)
+        reset:SetEnabled(DB.pos[MoveRoot(f).key] ~= nil)
         menu:CreateDivider()
         for _, o in ipairs(OPTIONS) do
             menu:CreateCheckbox(o.label, o.get, function() o.set(not o.get()); RefreshPanel() end)

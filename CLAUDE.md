@@ -13,7 +13,8 @@ nennt - den lesen, statt die ganze Datei. Tabelle der Dateien: README.md, Abschn
   zur Laufzeit ueber `ns.X(...)` (aktuell `ns.Update` in Layout, `ns.OpenFrameMenu` in Mover).
 - Laufzeit-Zustand fuer mehrere Dateien in `ns.state` (`S.unlocked`, `S.testMode`, `S.pendingApply`,
   `S.blockCapsPending`). `DB` ist immer dieselbe Tabelle (Init.lua kopiert SavedVariables hinein).
-- Frame-Felder: `f.hp`, `f.pp`, `f.hpText`, `f.name`, `f.classIcon`, `f.caps` (Klammern + Symbole),
+- Frame-Felder: `f.key` (Frame-Name: LAYOUT, FADING, frames, DB.pos), `f.unit` (WoW-Einheit; bei
+  `party0` = ich in der Gruppe ist das "player"), `f.hp`, `f.pp`, `f.hpText`, `f.name`, `f.classIcon`, `f.caps` (Klammern + Symbole),
   optional `f.cast`, `f.threat`, `f.happy`, `f.raidIcon`, `f.leader`, `f.pvp`, `f.dots` (Testbalken),
   `f.dotContainers` (Blizzard AuraContainer), `f.mover`.
 

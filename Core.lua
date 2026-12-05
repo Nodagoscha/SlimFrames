@@ -3,7 +3,7 @@
 --
 -- Core: gemeinsame Grundlagen fuer alle Dateien.
 --   Konstanten (FLAT, FONT, HP_H, PP_H), DB + defaults, Laufzeit-Zustand ns.state (S),
---   frames[unit], TEST (Beispieldaten), ORDER/LAYOUT/FrameWidth, CAST_EVENTS,
+--   frames[key], TEST (Beispieldaten), ORDER/LAYOUT/FrameWidth, CAST_EVENTS,
 --   Farben (BarColor, HealthColor, PowerColor, PowerTokenColor),
 --   Ein-/Ausblenden: UpdatePlayerVisibility (Fade von Player/Pet), WatchVisibility, ForceShow.
 
@@ -42,8 +42,8 @@ local TEST = {
     party4       = { name = "Schurke", class = "ROGUE", hp = 0.31, pp = 0.75, power = "ENERGY" },
 }
 
-local ORDER = { "player", "pet", "target", "targettarget", "focus", "party1", "party2", "party3", "party4" }
-local PARTY_GAP = 4 -- Abstand zwischen den Gruppenframes
+local ORDER = { "player", "pet", "target", "targettarget", "focus", "party1", "party2", "party3", "party4", "party0" }
+local PARTY_GAP = 6 -- Abstand zwischen den Gruppenframes (Platz fuer die Druiden-HoT-Striche, Hots.lua)
 
 -- w: Anteil von DB.width; cast: eigener Zauberbalken; pos: Standardposition; below: haengt unter diesem Frame
 local LAYOUT = {
@@ -52,7 +52,9 @@ local LAYOUT = {
     targettarget = { w = 0.55, cast = false, pos = { "CENTER", "CENTER",  260, -225 } },
     pet          = { w = 0.55, cast = false, pos = { "CENTER", "CENTER", -260, -225 } },
     focus        = { w = 0.55, cast = true,  pos = { "CENTER", "CENTER", -260, -280 } },
-    -- Gruppe: party1 traegt die Position, party2-4 haengen jeweils darunter
+    -- Gruppe: party1 traegt die Position, party2-4 haengen jeweils darunter.
+    -- party0 = ich selbst (Einheit "player") ueber party1, nur in einer Gruppe sichtbar.
+    party0       = { w = 0.80, cast = false, unit = "player", above = "party1" },
     party1       = { w = 0.80, cast = false, pos = { "TOPLEFT", "TOPLEFT", 40, -220 } },
     party2       = { w = 0.80, cast = false, below = "party1" },
     party3       = { w = 0.80, cast = false, below = "party2" },
@@ -197,10 +199,13 @@ local function FadeTo(f, to, duration)
     fd:Show()
 end
 
--- Player/Pet: sichtbar im Kampf, mit Ziel oder bei Mouseover (f.hover); "verletzt" steckt in SetFadeAlpha
+-- Player/Pet: ausgeblendet nur beim Erholen (Gasthaus/Hauptstadt, dort zeigt der gruene Punkt
+-- den Zustand). Auch dann sichtbar im Kampf, mit Ziel oder bei Mouseover (f.hover);
+-- "verletzt" steckt in SetFadeAlpha
 local function UpdatePlayerVisibility(f, inCombat, instant)
     if not f or S.unlocked or S.testMode then return end
-    if inCombat or UnitExists("target") then
+    local resting = IsResting and IsResting()
+    if inCombat or UnitExists("target") or not resting then
         FadeTo(f, 1, 0)
     elseif f.hover then
         FadeTo(f, 1, FADE_IN)
@@ -219,22 +224,30 @@ local function HideDisabled(f)
     f:Hide()
 end
 
--- Normale Sichtbarkeit: Player per Alpha-Logik, Pet per Unit Watch + Alpha-Logik, alle anderen per Unit Watch
+-- Normale Sichtbarkeit: Player per Alpha-Logik, Pet per Unit Watch + Alpha-Logik, ich in der
+-- Gruppe (party0) per State Driver "in Gruppe", alle anderen per Unit Watch.
+-- f.key = Name des Frames (LAYOUT, FADING, frames), f.unit = WoW-Einheit (bei party0 "player")
 local function WatchVisibility(f, instant)
-    if not FrameEnabled(f.unit) then return HideDisabled(f) end
-    if f.unit == "player" then
+    if not FrameEnabled(f.key) then return HideDisabled(f) end
+    if f.key == "player" then
         if not InCombatLockdown() then f:Show() end
+    elseif f.key == "party0" then
+        RegisterStateDriver(f, "visibility", "[group] show; hide")
     else
         RegisterUnitWatch(f)
     end
-    if FADING[f.unit] then UpdatePlayerVisibility(f, InCombatLockdown(), instant) end
+    if FADING[f.key] then UpdatePlayerVisibility(f, InCombatLockdown(), instant) end
 end
 
 -- Test-/Verschiebemodus: Frame dauerhaft zeigen
 local function ForceShow(f)
-    if not FrameEnabled(f.unit) then return HideDisabled(f) end
-    if FADING[f.unit] then StopFade(f); SetFadeAlpha(f, 1) end
-    if f.unit ~= "player" then UnregisterUnitWatch(f) end
+    if not FrameEnabled(f.key) then return HideDisabled(f) end
+    if FADING[f.key] then StopFade(f); SetFadeAlpha(f, 1) end
+    if f.key == "party0" then
+        UnregisterStateDriver(f, "visibility")
+    elseif f.key ~= "player" then
+        UnregisterUnitWatch(f)
+    end
     f:Show()
 end
 

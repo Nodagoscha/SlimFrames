@@ -124,10 +124,10 @@ local function OnUnitEvent(f, event)
     local part = EVENT_PART[event]
     if not part or not UnitExists(f.unit) then
         Update(f)
-        if FADING[f.unit] then UpdatePlayerVisibility(f, InCombatLockdown()) end -- z.B. neuer Begleiter
+        if FADING[f.key] then UpdatePlayerVisibility(f, InCombatLockdown()) end -- z.B. neuer Begleiter
     elseif part == "health" then
         UpdateHealth(f)
-        if FADING[f.unit] then UpdatePlayerVisibility(f, InCombatLockdown()) end -- voll/verletzt
+        if FADING[f.key] then UpdatePlayerVisibility(f, InCombatLockdown()) end -- voll/verletzt
     elseif part == "power" then
         UpdatePower(f)
     elseif part == "display" then
@@ -170,7 +170,7 @@ local function RegisterEvents(f, cfg)
     end
     for _, e in ipairs(UNIT_EVENTS) do reg({ e }) end
     if cfg.cast then for _, e in ipairs(CAST_EVENTS) do reg({ e }) end end
-    for _, e in ipairs(EXTRA_EVENTS[unit:find("^party") and "party" or unit] or {}) do reg(e) end
+    for _, e in ipairs(EXTRA_EVENTS[f.key:find("^party") and "party" or f.key] or {}) do reg(e) end
     f:SetScript("OnEvent", OnUnitEvent)
 end
 
@@ -185,7 +185,7 @@ end
 
 -- Tooltip (im Testmodus mit den Beispielnamen); Player/Pet blenden bei Mouseover ein
 local function OnEnter(self)
-    if FADING[self.unit] then
+    if FADING[self.key] then
         self.hover = true
         UpdatePlayerVisibility(self, InCombatLockdown())
     end
@@ -202,18 +202,20 @@ local function OnEnter(self)
 end
 
 local function OnLeave(self)
-    if FADING[self.unit] then
+    if FADING[self.key] then
         self.hover = false
         UpdatePlayerVisibility(self, InCombatLockdown())
     end
     GameTooltip:Hide()
 end
 
-local function CreateUnitFrame(unit)
+local function CreateUnitFrame(key)
+    local unit = key -- Frame-Name; die WoW-Einheit kann abweichen (party0 = "player")
     local cfg = LAYOUT[unit]
     local f = CreateFrame("Button", "SlimFrames_" .. unit, UIParent, "SecureUnitButtonTemplate")
-    f.unit = unit
-    f:SetAttribute("unit", unit)
+    f.key = key
+    f.unit = cfg.unit or key
+    f:SetAttribute("unit", f.unit)
     f:SetAttribute("*type1", "target")
     f:SetAttribute("*type2", "togglemenu")
     f:RegisterForClicks("AnyUp")

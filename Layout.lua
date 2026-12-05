@@ -97,7 +97,7 @@ local function ApplyFrameTextures(f, hasTop)
 end
 
 local function ApplyLayout(f)
-    local cfg = LAYOUT[f.unit]
+    local cfg = LAYOUT[f.key]
     f:SetScale(DB.scale)
     local hasTop = f.hasTopBar or f.threat ~= nil
     f.topExtra = hasTop and PP_H or 0
@@ -110,13 +110,17 @@ local function ApplyLayout(f)
     ApplyFrameTextures(f, hasTop)
     -- ohne oberen Balken liegt die sichtbare Kehle PP_H/2 tiefer (eigene obere Schneide)
     f.textY = hasTop and 0 or -PP_H / 2
-    f:SetSize(FrameWidth(f.unit), HP_H + PP_H + 2 + f.topExtra)
+    f:SetSize(FrameWidth(f.key), HP_H + PP_H + 2 + f.topExtra)
     f:ClearAllPoints()
     if cfg.below then
         f:SetPoint("TOPLEFT", frames[cfg.below], "BOTTOMLEFT", 0, -PARTY_GAP)
         return
     end
-    local p = DB.pos[f.unit] or cfg.pos
+    if cfg.above then -- ich selbst (party0) ueber party1
+        f:SetPoint("BOTTOMLEFT", frames[cfg.above], "TOPLEFT", 0, PARTY_GAP)
+        return
+    end
+    local p = DB.pos[f.key] or cfg.pos
     f:SetPoint(p[1], UIParent, p[2], p[3], p[4])
     if f.dotContainer then pcall(LayoutNativeDots, f) end
 end

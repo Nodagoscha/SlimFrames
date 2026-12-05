@@ -1,9 +1,10 @@
 ## Interface: 16001
 ## Title: SlimFrames
-## Notes: Minimale Unit Frames. Player, Pet, Target, Target-of-Target, Focus, Gruppe. /slim oeffnet die Einstellungen, /slim test zeigt Beispieldaten.
+## Notes: Minimale Unit Frames. Player, Pet, Target, Target-of-Target, Focus, Gruppe. /slim oeffnet die Einstellungen, /slim test zeigt Beispieldaten, /slim click die Klick-Zauber.
 ## Author: Stefan
 ## Version: 0.2
 ## SavedVariables: SlimFramesDB
+## SavedVariablesPerCharacter: SlimFramesCharDB
 
 # Reihenfolge wichtig: jede Datei holt sich am Anfang, was die davor ueber ns bereitstellen
 Core.lua
@@ -18,5 +19,6 @@ PartyBuffs.lua
 Hots.lua
 Mover.lua
 UnitFrame.lua
+ClickCast.lua
 Config.lua
 Init.lua

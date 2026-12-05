@@ -1,7 +1,7 @@
 -- SlimFrames: Start und globale Events, /slim
 --   ADDON_LOADED: gespeicherte Einstellungen laden; PLAYER_LOGIN: Frames bauen.
 --   Danach: Kampf an/aus, Ziel, Erholung, Gruppe/Leiter, PvP-Flag.
---   /slim = Fenster, /slim test = Testmodus, /slim reset = Positionen zuruecksetzen
+--   /slim = Fenster, /slim test = Testmodus, /slim click = Klick-Zauber, /slim reset = Positionen zuruecksetzen
 
 local ADDON, ns = ...
 local S = ns.state
@@ -15,6 +15,7 @@ local CreatePartyBuffs = ns.CreatePartyBuffs -- PartyBuffs.lua
 local CreateHots = ns.CreateHots -- Hots.lua
 local ResetAllPositions = ns.ResetAllPositions -- Mover.lua
 local CreateUnitFrame, EndModes, HideBlizzard, SetTestMode, Update = ns.CreateUnitFrame, ns.EndModes, ns.HideBlizzard, ns.SetTestMode, ns.Update -- UnitFrame.lua
+local SetupClickCast, ToggleClickBar = ns.SetupClickCast, ns.ToggleClickBar -- ClickCast.lua
 local BuildPanel, RefreshPanel, TogglePanel = ns.BuildPanel, ns.RefreshPanel, ns.TogglePanel -- Config.lua
 
 -- Einstellungen laden: gespeicherte Werte in die feste DB-Tabelle (siehe Core.lua), fehlende
@@ -36,7 +37,7 @@ local function BuildFrames()
     CreateAuraBars(frames.target)
     CreateClassBar(frames.player)
     CreateHots(frames.player) -- Druide: eigene HoTs als ablaufende Striche
-    for i = 1, 4 do -- Druide: MdW-Markierung, danach Lage setzen
+    for i = 0, 4 do -- Druide: MdW-Markierung, danach Lage setzen (party0 = ich)
         local f = frames["party" .. i]
         CreatePartyBuffs(f)
         CreateHots(f)
@@ -46,6 +47,7 @@ local function BuildFrames()
     LayoutBlockCaps()
     HideBlizzard()
     for _, f in pairs(frames) do Update(f) end
+    SetupClickCast() -- Klick-Zauber auf Player, Ziel und Gruppe
     BuildPanel()
 end
 
@@ -90,6 +92,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         UpdatePlayerVisibility(player, InCombatLockdown()); UpdatePlayerVisibility(frames.pet, InCombatLockdown())
     elseif event == "PLAYER_UPDATE_RESTING" then
         if not S.testMode then ShowCombatDot(player, UnitAffectingCombat("player")) end
+        UpdatePlayerVisibility(player, InCombatLockdown()); UpdatePlayerVisibility(frames.pet, InCombatLockdown())
     elseif event == "GROUP_ROSTER_UPDATE" or event == "PARTY_LEADER_CHANGED" then
         if event == "GROUP_ROSTER_UPDATE" then LayoutBlockCaps() end -- Klammer waechst/schrumpft mit der Gruppe
         if not S.testMode then -- Krone: Leiterwechsel, Gruppe beigetreten/verlassen
@@ -106,6 +109,8 @@ SlashCmdList["SLIMFRAMES"] = function(msg)
     msg = (msg or ""):lower()
     if msg == "reset" then
         ResetAllPositions()
+    elseif msg == "click" then
+        ToggleClickBar()
     elseif msg == "test" then
         SetTestMode(not S.testMode)
         RefreshPanel()

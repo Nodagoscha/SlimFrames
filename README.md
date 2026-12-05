@@ -1,6 +1,6 @@
 # SlimFrames
 
-Minimale Unit Frames fuer World of Warcraft: Player, Pet, Target, Target-of-Target, Focus und Gruppe (Mitglied 2-5).
+Minimale Unit Frames fuer World of Warcraft: Player, Pet, Target, Target-of-Target, Focus und Gruppe (ich selbst oben, darunter Mitglied 2-5).
 
 - `/slim` oeffnet die Einstellungen (Skalierung, Breite, Klassenfarben, Klassen-Icon, Spiegeln, Namen, Ziel des Ziels, Schrift, Klammer-Form, Frames verschieben, Testmodus).
 - Schriftauswahl: alle Schriften aus LibSharedMedia (falls ein anderes Addon es laedt), sonst die Blizzard-Schriften.
@@ -8,7 +8,7 @@ Minimale Unit Frames fuer World of Warcraft: Player, Pet, Target, Target-of-Targ
 - `/slim test` schaltet den Testmodus um: alle Frames inkl. Gruppe werden mit Beispieldaten gezeigt,
   damit man sie ohne Ziel, Fokus oder Gruppe einstellen kann. Endet automatisch bei Kampfbeginn
   oder beim Schliessen der Einstellungen.
-- Player- und Pet-Frame sind ausgeblendet, solange man nicht im Kampf ist, kein Ziel hat und die jeweilige Einheit volles Leben hat (Fade-out 1 s); bei Mouseover blendet er in 0,3 s ein.
+- Player- und Pet-Frame sind nur beim Erholen (Gasthaus, Hauptstadt - dort zeigt der gruene Punkt den Zustand) ausgeblendet, und auch dann nur, solange man nicht im Kampf ist, kein Ziel hat und die jeweilige Einheit volles Leben hat (Fade-out 1 s); bei Mouseover blendet er in 0,3 s ein.
 - Jaeger-Pet: runder Punkt mittig auf der rechten Klammer des Pet-Frames (gespiegelt: links) zeigt die Zufriedenheit - rot = ungluecklich (75 % Schaden), gelb = zufrieden (100 %), gruen = gluecklich (125 %). Tooltip beim Drueberfahren; ohne Jaeger-Pet ausgeblendet.
 - Gruppenleiter: Krone mittig auf der oberen Kante von Player- und Gruppenframe, auf der Namensseite (gespiegelt rechts); Testmodus zeigt sie am Tank (Gruppe 1).
 - PvP-Markierung: Fraktionswappen (Horde/Allianz, bei Frei-fuer-alle das FFA-Wappen) mittig auf der oberen Kante des Player-Frames, gegenueber der Krone, solange man PvP-geflaggt ist; Testmodus zeigt es immer.
@@ -19,7 +19,7 @@ Minimale Unit Frames fuer World of Warcraft: Player, Pet, Target, Target-of-Targ
 - Jaeger: derselbe obere Balken zeigt den aktiven Aspekt als vollen Balken: Falke (auch Drachenfalke) blau, Gepard gelb, Affe braun. Andere Aspekte oder keiner: leerer Balken.
 - Druide: derselbe obere Balken zeigt Dornen als gruenen Balken, der mit der Restdauer ablaeuft. Ohne Dornen: leerer Balken.
 - Druide: Mal der Wildnis an den Gruppenframes - Symbol so gross wie das Klassen-Icon, aussen hinter dem Frame (gegenueber dem Klassen-Icon; gespiegelt davor). Farbig = hat MdW (oder Gabe der Wildnis, egal von welchem Druiden), grau mit Rotstich = fehlt. Funktioniert auch im Kampf; Testmodus: Tank und Jaegerin haben MdW.
-- Druide: eigene HoTs am Player- und an den Gruppenframes als schmale, ablaufende Striche ohne Icon, waagrecht ueber dem Frame zwischen den Klammer-Enden (je 2 px, fuellen die 4-px-Luecke zwischen den Gruppenframes): Nachwachsen gruen direkt auf der Oberkante, direkt darueber Verjuengung lila. Der Strich laeuft mit der Restdauer von rechts nach links ab; ohne HoT ist nichts zu sehen. Funktioniert auch im Kampf; Breite gilt nach /reload; Testmodus: Beispielwerte an Player, Tank und Jaegerin.
+- Druide: eigene HoTs am Player- und an den Gruppenframes als schmale, ablaufende Striche ohne Icon, waagrecht ueber dem Frame, genau so breit wie Health/Mana (je 3 px): Nachwachsen gruen direkt auf dem schwarzen Rand (ohne ihn zu ueberdecken), direkt darueber Verjuengung lila; die Gruppenframes liegen dafuer 6 px auseinander (fuer alle Klassen gleich). Der Strich laeuft mit der Restdauer von rechts nach links ab; ohne HoT ist nichts zu sehen. Funktioniert auch im Kampf; Breite gilt nach /reload; Testmodus: Beispielwerte an Player, Tank und Jaegerin.
 - Bedrohung (immer an): Balken im Target-Frame direkt ueber der Health, so dick wie der Manabalken und von der Klammer umschlossen (ohne Bedrohung bleibt der leere, dunkle Balken stehen), mit meiner Bedrohung (voll = Aggro), gefaerbt nach Stufe: grau unter dem Tank, gelb ueber dem Tank, orange Aggro knapp, rot sichere Aggro. Nur sichtbar, solange ich auf der Bedrohungsliste stehe.
 - My-DoTs: ueber dem Target-Frame je ein Balken mit Symbol und Restzeit fuer jeden eigenen Debuff auf dem Ziel (max. 4, z.B. Schlangenbiss). Nur auf angreifbaren Zielen; auf freundlichen Zielen (auch mir selbst) keine DoT-Balken, damit z.B. Kuerzlich bandagiert nicht erscheint.
 - Silberne Klammern: links und rechts an jedem Frame eine silberne Klammer ueber Leben und Ressource. Form waehlbar: Schmal (Standard; gerade Silberleiste mit Fase oben und unten, 1 px hoeher als die Balken) oder Ohne. Elitegegner (Elite, seltene Elite, Weltboss) bekommen goldene statt silberne Klammern, Totenkopf-Gegner (Stufe ??, Weltboss) einen roten Doppelstreifen quer ueber die Mitte beider Klammern (je 12 dick, 6 Abstand, so breit wie die Klammer und mit demselben Verlauf); Testmodus: Trainingsattrappe (beides). DoT- und Cast-Balken sind immer (auch bei Ohne) je Seite 6 px schmaler als der Frame und liegen damit innerhalb der Klammer-Enden (DoT-Balken nach /reload).
@@ -27,11 +27,13 @@ Minimale Unit Frames fuer World of Warcraft: Player, Pet, Target, Target-of-Targ
 - Spiegeln (optional): Frames auf der rechten Bildschirmhaelfte laufen von rechts nach links (Balken, HP-Text, Klassen-Icon, DoT-Icons). Die DoT-Balken uebernehmen das erst nach /reload.
 - Namen (Standard an): Name links im HP-Balken, gespiegelt rechts; Details zeigt der Tooltip beim Drueberfahren.
 - Ziel des Ziels (Standard an): abgeschaltet ist der ToT-Frame komplett weg, auch im Test- und Verschiebemodus. Umschalten nur ausserhalb des Kampfs.
+- Gruppenframes: ganz oben stehe ich selbst (eigener Frame wie die anderen Mitglieder, mit Klassen-Icon, Krone, MdW und HoTs), sobald ich in einer Gruppe bin; darunter die Mitglieder, 6 px Abstand. Solo ist der Gruppenblock ausgeblendet.
 - Die Gruppenframes werden als Block verschoben und haben statt einzelner Klammern eine gemeinsame Klammer um den ganzen Block; sie waechst mit der Gruppengroesse (Enden fest, gerades Mittelstueck gestreckt).
 - Beim Ziehen im Verschiebemodus rasten Frames (Gruppe: der ganze Block) an der Bildschirmmitte ein, waagerecht und senkrecht, sobald sie ihr auf 12 Pixel nahe kommen; eine gelbe Hilfslinie zeigt das Einrasten.
 - Rechtsklick auf einen Frame im Verschiebemodus: Kontextmenue (horizontal/vertikal zentrieren, Position zuruecksetzen, Klassenfarben, Klassen-Icon, Spiegeln, Namen, Ziel des Ziels, Klammer-Form, Testmodus, Einstellungen, Verschieben beenden; dieselben Optionen wie im Einstellungsfenster).
+- Klick-Zauber (`/slim click` blendet die Bar ein/aus): auf Player-, Ziel- und Gruppenframes Zauber, Gegenstaende oder Makros per Klick - je Taste eine Zeile (Links, Rechts, Bild auf, Bild ab, Taste 5, Taste 4, Mitte), je Modifier eine Spalte (ohne, Shift, Strg, Alt). Zauber aus Zauberbuch oder Aktionsleiste hineinziehen (genau dieser Rang wird gewirkt), Rechtsklick leert ein Feld, Herausziehen nimmt es auf den Cursor. Bild auf/ab wirken nur, solange die Maus ueber dem Frame ist, und nur, wenn darauf etwas liegt. Fest ohne Modifier (Felder ausgegraut): Links = Ziel, Rechts = Menue, Taste 4 = Autolaufen (ins Leere; auf einem Frame tut sie nichts). Zwei Belegungen, oben in der Bar umzuschalten: Freund und Feind (Feind gilt fuer jede angreifbare Einheit, z.B. ein feindliches Ziel; alles andere nutzt Freund). Die Feind-Belegung gibt es zusaetzlich je Form/Haltung (Leiste "Form" in der Bar: "Alle" plus ein Symbol je Form, z.B. Baer/Katze, Kampf-/Verteidigungshaltung, Verstohlenheit): "Alle" gilt in jeder Form ohne eigene Belegung (in der Formansicht blass gezeigt), eine Form-Belegung geht in dieser Form vor; bei Freund ist die Leiste ausgegraut. Makros wirken nur ohne Form-Belegung. Die festen Felder gelten fuer beide. Freie Felder tun nichts. Ins Leere (Maus ueber keinem Frame) wirken Mitte, Taste 4/5 und Bild auf/ab ebenfalls: feindliches Ziel -> Feind-Belegung aufs Ziel, freundliches Ziel -> Freund-Belegung aufs Ziel, kein Ziel (oder Feind ohne Feind-Belegung) -> Freund-Belegung auf mich; Makros laufen unveraendert. Dafuer wird genau die Kombination aus Modifier und Taste fest belegt, auf der etwas liegt; alle anderen behalten ihre WoW-Belegung (z.B. Bild auf ohne Modifier = Chat blaettern, solange dort nichts liegt). Der Tooltip eines Felds nennt die WoW-Belegung, die es ins Leere ersetzt. Links/Rechts ins Leere bleiben Kamera und Interaktion. Aendern nur ausserhalb des Kampfs; gespeichert je Charakter in `SlimFramesCharDB`. Ziel des Ziels, Fokus und Pet: Links = Ziel, Rechts = Menue (mit jedem Modifier).
 - `/slim reset` setzt alle Positionen zurueck.
-- Einstellungen werden in `SlimFramesDB` gespeichert.
+- Einstellungen werden in `SlimFramesDB` gespeichert, Klick-Zauber je Charakter in `SlimFramesCharDB`.
 
 ## Aufbau
 
@@ -51,6 +53,7 @@ Der Code ist nach Themen auf mehrere Dateien verteilt (Ladereihenfolge in `SlimF
 | `Hots.lua` | Druide: eigene HoTs (Verjuengung, Nachwachsen) als ablaufende Striche an Player und Gruppe |
 | `Mover.lua` | Verschiebemodus: Ziehgriff, Einrasten, Zentrieren, Positionen zuruecksetzen |
 | `UnitFrame.lua` | Frames bauen und aktualisieren, Test-/Verschiebemodus, Blizzard-Frames ausblenden |
+| `ClickCast.lua` | Klick-Zauber (Freund/Feind) auf Player, Ziel und Gruppe, Einrichtungs-Bar (`/slim click`) |
 | `Config.lua` | Einstellungsfenster und Kontextmenue |
 | `Init.lua` | Events und `/slim` |
 

@@ -1,8 +1,8 @@
 -- SlimFrames: eigene HoTs als schmale, ablaufende Balken (nur fuer Druiden, Player + Gruppe)
---   Ohne Icons: je HoT ein waagrechter Strich ueber dem Frame, zwischen den Klammer-Enden,
---   der mit der Restdauer von rechts nach links ablaeuft. Fuellt die 4-px-Luecke zwischen
---   den Gruppenframes: Nachwachsen gruen (2 px) direkt auf der Oberkante, Verjuengung lila
---   (2 px) direkt darueber, ohne Fuge. Kein HoT = nichts zu sehen.
+--   Ohne Icons: je HoT ein waagrechter Strich ueber dem Frame, so breit wie Health/Mana,
+--   der mit der Restdauer von rechts nach links ablaeuft. Zwischen den Gruppenframes (fuer
+--   Druiden 6 px, Layout.lua): Nachwachsen gruen (3 px) direkt auf dem schwarzen Rand, Verjuengung lila
+--   (3 px) direkt darueber bis an den Frame darueber. Kein HoT = nichts.
 --   Wie bei MdW zeichnet Blizzards AuraContainer die Balken (Auren im Kampf gesperrt).
 --   Breite steht beim Anlegen fest: nach einer Breitenaenderung /reload.
 --   CreateHots(f), RefreshHots(f); Testmodus: Beispielwerte in TEST_HOTS
@@ -10,13 +10,12 @@
 local ADDON, ns = ...
 local S = ns.state
 local FLAT, FrameWidth = ns.FLAT, ns.FrameWidth -- Core.lua
-local CAP_INSET = ns.CAP_INSET -- Media.lua
 local EnsureAuraContainer = ns.EnsureAuraContainer -- Dots.lua
 
-local LINE_H = 2 -- Dicke eines Strichs
+local LINE_H = 3 -- Dicke eines Strichs
 local HOTS = {
     {
-        key = "rejuv", y = 2, color = { 0.80, 0.40, 1.00 },
+        key = "rejuv", y = 3, color = { 0.80, 0.40, 1.00 },
         -- Verjuengung, alle Raenge
         spells = { [774] = true, [1058] = true, [1430] = true, [2090] = true, [2091] = true,
                    [3627] = true, [8910] = true, [9839] = true, [9840] = true, [9841] = true,
@@ -106,17 +105,17 @@ end
 -- Nur Druiden, nur Player und Gruppe. Ebene unter den Klammern: Krone/PvP-Wappen auf der
 -- Oberkante liegen ueber den Strichen.
 local function CreateHots(f)
-    if not IsDruid() or not (f.unit == "player" or f.unit:find("^party")) then return end
+    if not IsDruid() or not (f.key == "player" or f.key:find("^party")) then return end
     EnsureAuraContainer()
-    local w = FrameWidth(f.unit) - 2 * CAP_INSET
+    local w = FrameWidth(f.key) - 2 -- so breit wie Health/Mana (1-px-Rand je Seite)
     local root = CreateFrame("Frame", nil, f)
     root:SetAllPoints(f)
     root:SetFrameLevel(f:GetFrameLevel() + 2)
     for _, def in ipairs(HOTS) do
         local holder = CreateFrame("Frame", nil, root)
         holder:SetHeight(LINE_H)
-        holder:SetPoint("BOTTOMLEFT", f, "TOPLEFT", CAP_INSET, def.y)
-        holder:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", -CAP_INSET, def.y)
+        holder:SetPoint("BOTTOMLEFT", f, "TOPLEFT", 1, def.y)
+        holder:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", -1, def.y)
         holder.test = CreateLine(holder, def.color)
         holder.test:Hide()
         holder.aura = CreateContainer(f, holder, def, w)

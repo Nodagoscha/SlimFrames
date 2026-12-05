@@ -72,7 +72,7 @@ end
 
 -- Nur Druiden, nur Gruppenframes. Lage: PlaceMarkers (ueber ApplyMirror) nach dem Anlegen.
 local function CreatePartyBuffs(f)
-    if not IsDruid() or not f.unit:find("^party") then return end
+    if not IsDruid() or not f.key:find("^party") then return end
     EnsureAuraContainer()
     -- wie das Klassen-Icon: gleiche Groesse, ohne Rand
     local size = f.classIcon:GetWidth()

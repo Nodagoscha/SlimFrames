@@ -1,4 +1,4 @@
--- SlimFrames: gemeinsame Klammer um den Gruppenblock (party1 .. letztes Mitglied)
+-- SlimFrames: gemeinsame Klammer um den Gruppenblock (party0 = ich .. letztes Mitglied)
 -- Jede Seite besteht aus drei Stuecken derselben Textur: oberes Ende, gerades Mittelstueck
 -- (wird gestreckt) und unteres Ende. So passt eine Textur fuer 1 bis 4 Mitglieder, ohne dass
 -- die Fase verzerrt. Waechst mit der Gruppengroesse (Init.lua: GROUP_ROSTER_UPDATE).
@@ -41,7 +41,7 @@ local function LayoutBlockCaps()
     local s = CapStyle()
     blockCaps:SetShown(s.tex ~= nil)
     if not s.tex then return end
-    local first, last = frames.party1, frames["party" .. PartyCount()]
+    local first, last = frames.party0 or frames.party1, frames["party" .. PartyCount()]
     -- Hoehe der Enden wie bei einer Einzelklammer (gleiche Skalierung der Textur)
     local endH = (first:GetHeight() + 2 * s.over) * s.slice
     for _, side in ipairs({ "L", "R" }) do

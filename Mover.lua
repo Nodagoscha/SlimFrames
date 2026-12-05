@@ -14,13 +14,14 @@ local guideV, guideH -- gelbe Hilfslinien, beim ersten Einrasten angelegt
 
 -- Gruppenframes werden als Block behandelt; party1 traegt die Position
 local function MoveRoot(f)
-    return f.unit:find("^party") and frames.party1 or f
+    return f.key:find("^party") and frames.party1 or f
 end
 
--- Aussenkanten des Blocks (Frame bzw. party1..party4) und Mitte von root; nil, solange unplatziert
+-- Aussenkanten des Blocks (Frame bzw. party0..party4) und Mitte von root; nil, solange unplatziert
 local function BlockRect(root)
     local last = root == frames.party1 and frames.party4 or root
-    local l, r, t, b = root:GetLeft(), root:GetRight(), root:GetTop(), last:GetBottom()
+    local top = root == frames.party1 and frames.party0 or root -- ich selbst ueber party1
+    local l, r, t, b = root:GetLeft(), root:GetRight(), top:GetTop(), last:GetBottom()
     local cx, cy = root:GetCenter()
     if not (l and r and t and b and cx and cy) then return nil end
     return l, r, t, b, cx, cy
@@ -86,7 +87,7 @@ local function DragStop(mover)
     mover.drag = nil
     ShowGuides(false, false)
     if not (d and d.x) then return end
-    DB.pos[d.root.unit] = { "CENTER", "BOTTOMLEFT", d.x, d.y }
+    DB.pos[d.root.key] = { "CENTER", "BOTTOMLEFT", d.x, d.y }
     ApplyMirrorAll()
 end
 
@@ -103,7 +104,7 @@ local function CreateMover(f)
     label:SetFont(FONT, 11, "")
     label:SetShadowOffset(1, -1)
     label:SetPoint("CENTER")
-    label:SetText(f.unit)
+    label:SetText(f.key)
     mv:SetScript("OnDragStart", function(self) DragStart(self, MoveRoot(f)) end)
     mv:SetScript("OnDragStop", DragStop)
     mv:SetScript("OnMouseUp", function(_, button)
@@ -126,13 +127,13 @@ local function CenterFrame(f, horizontal, vertical)
     if vertical then ry = ry + (sy * s - (t + b) / 2) end
     root:ClearAllPoints()
     root:SetPoint("CENTER", UIParent, "BOTTOMLEFT", rx, ry)
-    DB.pos[root.unit] = { "CENTER", "BOTTOMLEFT", rx, ry }
+    DB.pos[root.key] = { "CENTER", "BOTTOMLEFT", rx, ry }
     ApplyMirrorAll()
 end
 
 local function ResetFramePosition(f)
     if InCombatLockdown() then return end
-    DB.pos[MoveRoot(f).unit] = nil
+    DB.pos[MoveRoot(f).key] = nil
     ApplyAll()
 end
 
