@@ -21,5 +21,6 @@ Mover.lua
 UnitFrame.lua
 ClickCast.lua
 ClickSheet.lua
+HealMark.lua
 Config.lua
 Init.lua

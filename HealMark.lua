@@ -1,0 +1,331 @@
+-- SlimFrames: Heil-Marker auf Player und Gruppe (Druide)
+--   Kurze Striche wie an einem Lineal, von den Schneiden des Frames nach innen, bei Max-Leben
+--   minus durchschnittlicher Heilung: steht das Leben links vom Strich, heilt der Zauber ohne
+--   Ueberheilung.
+--     oben (von der oberen Kante nach unten): Nachwachsen, Direktheilung + HoT-Anteil, gruen
+--     unten (von der unteren Kante nach oben): Heilende Beruehrung, hell
+--   Rang: je Zauber der hoechste Rang, der in den Klick-Zaubern (Freund-Belegung) liegt; keiner = kein Strich.
+--   Heilung: Mittel aus dem Zaubertext (Ersatz: Tabellen) + Bonusheilung x Koeffizient
+--   (Heilende Beruehrung: Zauberzeit/3,5; Nachwachsen: 0,286 direkt + 0,7 HoT; Abzug fuer Raenge
+--   unter Stufe 20). Talente zaehlen nicht.
+--   Max-Leben ist secret, darum wird nichts verrechnet: je Zauber ein unsichtbarer Balken ueber dem
+--   ganzen Frame (Max = UnitHealthMax, Wert = Heilung) fuellt vom vollen Ende her, an der Kante
+--   seiner Fuellung haengt der Strich. Gespiegelte Frames: Hook auf f.hp:SetReverseFill.
+--   Schlaegt ein Setzen fehl (z.B. beim Formwandeln), bleibt der Strich stehen; Fehler einmal im Chat.
+--   Tooltip: bei Nachwachsen, Heilende Beruehrung, Verjuengung eine Zeile "HP/Mana" (Heilung wie oben,
+--   Kosten aus GetSpellPowerCost), ueberall wo WoW den Zauber-Tooltip zeigt.
+--   SetupHealMark() nach SetupClickCast, RefreshHealMark() ruft ClickCast.lua nach jeder Aenderung
+--
+-- Inhalt: Rang-Tabellen (HT, REGROWTH, REJUV), HEALS/BY_ID, SPELLS (Marker) - Heilwert (ParseDesc,
+--   BaseHeal, Coef, BoundSpell, HealFor, ComputeHeal) - Tooltip HP/Mana (ManaCost, HealLine,
+--   HookTooltips) - Marker je Frame (Anchor, Create, UpdateFrame) - Refresh/Ereignisse - Setup
+
+local ADDON, ns = ...
+local FLAT, frames = ns.FLAT, ns.frames -- Core.lua
+local ClickDB = ns.ClickDB -- ClickCast.lua
+
+local TICK_W, TICK_LEN = 2, 7 -- Lineal-Strich: Breite, Laenge von der Kante nach innen (Rand + Schneide)
+local MARK_FRAMES = { "player", "party0", "party1", "party2", "party3", "party4" }
+
+-- Heilende Beruehrung je Rang: Zauber-ID -> Rang, Stufe, Zauberzeit ohne Talent, Basisheilung
+-- (min/max nur Ersatz, falls der Zaubertext nicht lesbar ist)
+local HT = {
+    [5185]  = { rank = 1,  level = 1,  cast = 1.5, min = 37,   max = 51 },
+    [5186]  = { rank = 2,  level = 8,  cast = 2.0, min = 88,   max = 112 },
+    [5187]  = { rank = 3,  level = 14, cast = 2.5, min = 195,  max = 243 },
+    [5188]  = { rank = 4,  level = 20, cast = 3.0, min = 363,  max = 445 },
+    [5189]  = { rank = 5,  level = 26, cast = 3.5, min = 572,  max = 694 },
+    [6778]  = { rank = 6,  level = 32, cast = 3.5, min = 742,  max = 894 },
+    [8903]  = { rank = 7,  level = 38, cast = 3.5, min = 936,  max = 1120 },
+    [9758]  = { rank = 8,  level = 44, cast = 3.5, min = 1199, max = 1427 },
+    [9888]  = { rank = 9,  level = 50, cast = 3.5, min = 1516, max = 1796 },
+    [9889]  = { rank = 10, level = 56, cast = 3.5, min = 1890, max = 2230 },
+    [25297] = { rank = 11, level = 60, cast = 3.5, min = 2267, max = 2677 },
+    [26978] = { rank = 12, level = 62, cast = 3.5, min = 2364, max = 2790 },
+    [26979] = { rank = 13, level = 69, cast = 3.5, min = 2707, max = 3197 },
+    [48377] = { rank = 14, level = 74, cast = 3.5, min = 3223, max = 3805 },
+    [48378] = { rank = 15, level = 79, cast = 3.5, min = 3750, max = 4428 },
+}
+
+-- Nachwachsen je Rang: Direktheilung min/max + HoT gesamt (nur Ersatz; spaete Raenge ohne Ersatz)
+local REGROWTH = {
+    [8936]  = { rank = 1,  level = 12, min = 93,   max = 107,  hot = 98 },
+    [8938]  = { rank = 2,  level = 18, min = 176,  max = 201,  hot = 175 },
+    [8939]  = { rank = 3,  level = 24, min = 255,  max = 290,  hot = 259 },
+    [8940]  = { rank = 4,  level = 30, min = 336,  max = 378,  hot = 343 },
+    [8941]  = { rank = 5,  level = 36, min = 425,  max = 479,  hot = 427 },
+    [9750]  = { rank = 6,  level = 42, min = 534,  max = 600,  hot = 546 },
+    [9856]  = { rank = 7,  level = 48, min = 672,  max = 750,  hot = 686 },
+    [9857]  = { rank = 8,  level = 54, min = 839,  max = 935,  hot = 861 },
+    [9858]  = { rank = 9,  level = 60, min = 1003, max = 1119, hot = 1064 },
+    [26980] = { rank = 10, level = 65, min = 1215, max = 1355, hot = 1274 },
+    [48442] = { rank = 11, level = 71 },
+    [48443] = { rank = 12, level = 77 },
+}
+
+-- Verjuengung je Rang: HoT gesamt ueber 12 Sek. (nur Ersatz; spaete Raenge ohne Ersatz)
+local REJUV = {
+    [774]   = { rank = 1,  level = 4,  hot = 32 },
+    [1058]  = { rank = 2,  level = 10, hot = 56 },
+    [1430]  = { rank = 3,  level = 16, hot = 116 },
+    [2090]  = { rank = 4,  level = 22, hot = 180 },
+    [2091]  = { rank = 5,  level = 28, hot = 244 },
+    [3627]  = { rank = 6,  level = 34, hot = 304 },
+    [8910]  = { rank = 7,  level = 40, hot = 388 },
+    [9839]  = { rank = 8,  level = 46, hot = 488 },
+    [9840]  = { rank = 9,  level = 52, hot = 608 },
+    [9841]  = { rank = 10, level = 58, hot = 756 },
+    [25299] = { rank = 11, level = 60, hot = 888 },
+    [26981] = { rank = 12, level = 63 },
+    [26982] = { rank = 13, level = 69 },
+    [48440] = { rank = 14, level = 75 },
+    [48441] = { rank = 15, level = 80 },
+}
+
+-- Eigene Heilzauber. kind: "direct" (min-max), "hybrid" (min-max + HoT), "hot" (nur HoT);
+-- coef: Anteil der Bonusheilung (nil = Zauberzeit/3,5)
+local REGROWTH_SPELL = { key = "regrowth", ranks = REGROWTH, kind = "hybrid", coef = 0.286 + 0.7 }
+local HT_SPELL = { key = "ht", ranks = HT, kind = "direct" }
+local HEALS = { REGROWTH_SPELL, HT_SPELL, { key = "rejuv", ranks = REJUV, kind = "hot", coef = 0.8 } }
+local BY_ID = {} -- Zauber-ID -> Eintrag aus HEALS (Tooltip)
+for _, spell in ipairs(HEALS) do
+    for id in pairs(spell.ranks) do BY_ID[id] = spell end
+end
+
+-- Marker: edge = Kante des Frames, von der der Strich ausgeht
+local SPELLS = {
+    { spell = REGROWTH_SPELL, key = "regrowth", edge = "TOP",    color = { 0.30, 0.90, 0.30 } },
+    { spell = HT_SPELL,       key = "ht",       edge = "BOTTOM", color = { 0.95, 0.95, 0.85 } },
+}
+
+local heal = {} -- [key] = aktuelle durchschnittliche Heilung (nil = kein Rang gebunden)
+
+------------------------------------------------------------------------
+-- Heilwert
+------------------------------------------------------------------------
+local function Desc(id)
+    if C_Spell and C_Spell.GetSpellDescription then return C_Spell.GetSpellDescription(id) end
+    return GetSpellDescription and GetSpellDescription(id)
+end
+
+-- direct: "Heilt ... um 572 bis 694 Punkt(e)." -> 633; hybrid: "... um 93 bis 107 ... und
+-- weitere 98 ... im Verlauf von 21 Sek." -> 100 + 98; hot: "... im Verlauf von 12 Sek. um 32
+-- Punkt(e)." -> 32 (groesste Zahl, die Dauer ist kleiner). nil = nicht lesbar
+local function ParseDesc(id, kind)
+    local text = Desc(id)
+    if type(text) ~= "string" or text == "" then return nil end
+    text = text:gsub("(%d)[%.,](%d%d%d)", "%1%2") -- Tausendertrenner
+    local n = {}
+    for d in text:gmatch("%d+") do n[#n + 1] = tonumber(d) end
+    if kind == "hot" then
+        local best
+        for _, v in ipairs(n) do if not best or v > best then best = v end end
+        return best and best > 0 and best or nil
+    end
+    local a, b = n[1], n[2]
+    if not (a and b and a > 0 and b >= a) then return nil end
+    if kind == "direct" then return (a + b) / 2 end
+    if not (n[3] and n[3] > 0) then return nil end
+    return (a + b) / 2 + n[3]
+end
+
+local function BaseHeal(spell, id)
+    local ok, v = pcall(ParseDesc, id, spell.kind)
+    if ok and v then return v end
+    local r = spell.ranks[id]
+    if not (r.min or r.hot) then return nil end
+    return (r.min and (r.min + r.max) / 2 or 0) + (r.hot or 0)
+end
+
+-- Anteil der Bonusheilung; Raenge unter Stufe 20 mit Abzug
+local function Coef(spell, r)
+    local c = spell.coef or math.min(r.cast, 3.5) / 3.5
+    if r.level < 20 then c = c * (1 - (20 - r.level) * 0.0375) end
+    return c
+end
+
+local function BonusHealing()
+    local ok, v = pcall(GetSpellBonusHealing)
+    return ok and type(v) == "number" and v or 0
+end
+
+-- Hoechster Rang des Zaubers in der Freund-Belegung der Klick-Zauber
+local function BoundSpell(spell)
+    local db = ClickDB()
+    local best
+    for _, b in pairs(db and db.bind or {}) do
+        local r = b.kind == "spell" and spell.ranks[b.id]
+        if r and (not best or r.rank > spell.ranks[best].rank) then best = b.id end
+    end
+    return best
+end
+
+-- Durchschnittliche Heilung eines Rangs inkl. Bonusheilung (nil = unbekannt)
+local function HealFor(spell, id)
+    local base = BaseHeal(spell, id)
+    if not base then return nil end
+    return base + BonusHealing() * Coef(spell, spell.ranks[id])
+end
+
+local function ComputeHeal(spell)
+    local id = BoundSpell(spell)
+    return id and HealFor(spell, id)
+end
+
+------------------------------------------------------------------------
+-- Tooltip: "HP/Mana" bei den eigenen Heilzaubern (ueberall: Aktionsleiste, Zauberbuch, Klick-Bar,
+-- Spickzettel), ueber Blizzards Tooltip-Hook
+------------------------------------------------------------------------
+local function ManaCost(id)
+    local costs = C_Spell and C_Spell.GetSpellPowerCost and C_Spell.GetSpellPowerCost(id)
+        or GetSpellPowerCost and GetSpellPowerCost(id)
+    for _, c in ipairs(costs or {}) do
+        if c.type == 0 and c.cost and c.cost > 0 then return c.cost end -- 0 = Mana
+    end
+end
+
+local function HealLine(id)
+    local spell = BY_ID[id]
+    if not spell then return nil end
+    local h, m = HealFor(spell, id), ManaCost(id)
+    if not (h and m) then return nil end
+    local ratio = ("%.2f"):format(h / m):gsub("%.", ",")
+    return ("HP/Mana: %s  (%d HP / %d Mana)"):format(ratio, h + 0.5, m)
+end
+
+local function AddHealLine(tt, id)
+    if type(id) ~= "number" then return end
+    local ok, text = pcall(HealLine, id)
+    if ok and text then tt:AddLine(text, 0.3, 1, 0.3) end
+end
+
+local function HookTooltips()
+    if TooltipDataProcessor and Enum and Enum.TooltipDataType then
+        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Spell, function(tt, data)
+            if tt == GameTooltip then AddHealLine(tt, data and data.id) end
+        end)
+    else
+        GameTooltip:HookScript("OnTooltipSetSpell", function(tt)
+            AddHealLine(tt, select(2, tt:GetSpell()))
+        end)
+    end
+end
+
+------------------------------------------------------------------------
+-- Marker je Frame
+------------------------------------------------------------------------
+-- m = Lebensbalken gespiegelt (waechst nach links): Fuellung dann von links, Strich an ihrer rechten Kante
+local function Anchor(f, m)
+    local side = m and "RIGHT" or "LEFT"
+    for _, spell in ipairs(SPELLS) do
+        local z = f.healMarks[spell.key]
+        z:SetReverseFill(not m)
+        local fill = z:GetStatusBarTexture()
+        for _, t in ipairs(z.ticks) do
+            t:ClearAllPoints()
+            t:SetPoint(spell.edge, fill, spell.edge .. side)
+        end
+    end
+end
+
+-- Lineal-Strich; Kontur = schwarzer Strich dahinter, 1 px breiter je Seite und 1 px laenger
+local function Tick(z, w, len, r, g, b, sub)
+    local t = z:CreateTexture(nil, "OVERLAY", nil, sub)
+    t:SetSize(w, len)
+    t:SetColorTexture(r, g, b, 1)
+    return t
+end
+
+local function Create(f)
+    f.healMarks = {}
+    for _, spell in ipairs(SPELLS) do
+        -- ueber die ganze Frame-Hoehe, waagrecht so breit wie die Health (1 px Rand)
+        local z = CreateFrame("StatusBar", nil, f)
+        z:SetPoint("TOPLEFT", f, "TOPLEFT", 1, 0)
+        z:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -1, 0)
+        z:SetFrameLevel(f:GetFrameLevel() + 10)
+        z:SetStatusBarTexture(FLAT)
+        z:SetStatusBarColor(0, 0, 0, 0) -- Fuellung unsichtbar, nur ihre Kante zaehlt
+        local c = spell.color
+        z.ticks = { Tick(z, TICK_W + 2, TICK_LEN + 1, 0, 0, 0, 0), Tick(z, TICK_W, TICK_LEN, c[1], c[2], c[3], 1) }
+        z:Hide()
+        f.healMarks[spell.key] = z
+    end
+    Anchor(f, f.mirrored)
+    hooksecurefunc(f.hp, "SetReverseFill", function(_, m) Anchor(f, m) end)
+end
+
+-- Fehler einmal im Chat melden (Diagnose: warum ein Strich nicht nachzieht)
+local reported = {}
+local function Report(what, err)
+    if reported[what] then return end
+    reported[what] = true
+    print("|cffffd200SlimFrames:|r Heil-Marker, " .. what .. ": " .. tostring(err))
+end
+
+local function SetMax(z, u) z:SetMinMaxValues(0, UnitHealthMax(u)) end -- secret: nur durchreichen
+local function SetHeal(z, v) z:SetValue(v) end
+
+local function UpdateFrame(f)
+    if not f.healMarks then return end
+    local u = f.unit
+    local exists = u and UnitExists(u)
+    for _, spell in ipairs(SPELLS) do
+        local z, v = f.healMarks[spell.key], heal[spell.key]
+        -- Weg nur ohne gebundenen Rang oder ohne Einheit; schlaegt ein Setzen fehl, bleibt es stehen
+        if not v or not exists then
+            z:Hide()
+        else
+            local ok, err = pcall(SetMax, z, u)
+            if not ok then Report("Max-Leben", err) end
+            ok, err = pcall(SetHeal, z, v)
+            if not ok then Report("Heilung", err) end
+            z:Show()
+        end
+    end
+end
+
+------------------------------------------------------------------------
+-- Refresh/Ereignisse
+------------------------------------------------------------------------
+local function RefreshHealMark()
+    for _, spell in ipairs(SPELLS) do
+        local ok, v = pcall(ComputeHeal, spell.spell)
+        if ok then heal[spell.key] = v else Report("Heilwert " .. spell.key, v) end -- Fehler: alten Wert behalten
+    end
+    for _, key in ipairs(MARK_FRAMES) do
+        if frames[key] then UpdateFrame(frames[key]) end
+    end
+end
+
+local ev = CreateFrame("Frame")
+ev:SetScript("OnEvent", function(_, event, unit)
+    if event == "UNIT_MAXHEALTH" then
+        for _, key in ipairs(MARK_FRAMES) do
+            local f = frames[key]
+            if f and f.unit == unit then UpdateFrame(f) end
+        end
+    else
+        RefreshHealMark() -- Gruppe, Ausruestung, Bonusheilung, Zauberbuch
+    end
+end)
+
+------------------------------------------------------------------------
+-- Setup
+------------------------------------------------------------------------
+local function SetupHealMark()
+    for _, key in ipairs(MARK_FRAMES) do
+        if frames[key] then Create(frames[key]) end
+    end
+    -- pcall: nicht jedes Ereignis gibt es in jedem Client
+    for _, e in ipairs({ "UNIT_MAXHEALTH", "GROUP_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD",
+                         "PLAYER_EQUIPMENT_CHANGED", "PLAYER_DAMAGE_DONE_MODS", "SPELLS_CHANGED" }) do
+        pcall(ev.RegisterEvent, ev, e)
+    end
+    HookTooltips()
+    RefreshHealMark()
+end
+
+-- fuer die anderen Dateien
+ns.SetupHealMark = SetupHealMark
+ns.RefreshHealMark = RefreshHealMark

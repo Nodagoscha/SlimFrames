@@ -8,8 +8,9 @@
 --   Einrichten: Bar (/slim click) mit Umschalter Freund/Feind, Zeile je Taste, Spalte je Modifier;
 --   Zauber, Gegenstaende, Makros hineinziehen, Rechtsklick entfernt, Herausziehen nimmt auf den Cursor.
 --   Fest ohne Modifier (Felder ausgegraut): Links = Ziel, Rechts = Menue, Seite hinten = Autolaufen.
+--   Feind-Belegungen starten immer den Autoangriff (/startattack vor dem Zauber, AttackMacro).
 --   Ins Leere (ApplyVoid): Mitte, Seite vorn/hinten, Bild auf/ab wirken auch ohne Frame unter der
---   Maus - aufs Ziel (Freund/Feind je nach Ziel) oder, ohne Ziel, auf mich.
+--   Maus - nur die Feind-Belegung aufs feindliche Ziel; Freund-Zauber nie.
 --   Aenderungen nur ausserhalb des Kampfs (Attribute sicherer Frames).
 --   SetupClickCast() nach dem Bauen der Frames, ToggleClickBar() (/slim click),
 --   ToggleClickDebug() (/slim clickdebug); Spickzettel in ClickSheet.lua (nutzt die Click*-Exporte)
@@ -18,8 +19,8 @@
 --   Tabellen    CLICK_FRAMES, MODS (Spalten), KEYS (Zeilen), Datei-Locals (CDB, header, bar, void ...)
 --   Daten       SlotId, RESERVED/IsReserved, Cursor <-> Bindung (CursorBinding, PickupBinding)
 --   Secure      EnterSnippet/WrapFrames (Hover-Bindung Bild auf/ab), Attributnamen (Suffix, AttrNames),
---               SetSlot, Feind je Form (Token, HarmSet, FormOverrides, AnyHarm, HarmSlot), ApplySet
---   Ins Leere   VoidAction (Makrotext), ApplyVoid; danach ApplyBindings (alles anwenden, Kampf -> pending)
+--               SetSlot, Feind je Form (Token, HarmSet, FormOverrides, AnyHarm, AttackMacro, HarmSlot), ApplySet
+--   Ins Leere   VoidAction (Makrotext, nur Feind), ApplyVoid; danach ApplyBindings (alles anwenden, Kampf -> pending)
 --   Bar         Cur/Inherited (gezeigte Belegung), Refresh*, SetBinding, Slots (Drop, Tooltip), BuildBar
 --   Diagnose    /slim clickdebug: PreClick-Hook und Ereignisse im Chat
 --   Start       Ereignisse (Formen, Kampfende), SetupClickCast (DB anlegen/umziehen)
@@ -218,17 +219,32 @@ local function AnyHarm(id)
     return false
 end
 
--- Feind-Feld auf dem Frame: ohne Form-Belegung direkt, sonst Makrotext mit [form:n]; Formen
--- ohne eigene Belegung (und "keine Form") fallen auf die Grundbelegung zurueck
+-- Feind-Makrotext: erst Autoangriff, dann der Zauber (wie die Aktionsleiste bei Nahkampf).
+-- list = { {Bedingung, Token}, ... }; /startattack mit denselben Bedingungen, damit eine Form
+-- ohne Belegung auch keinen Angriff startet. nil = nichts belegt
+local function AttackMacro(list)
+    if #list == 0 then return nil end
+    local conds, parts = {}, {}
+    for i, e in ipairs(list) do
+        conds[i] = "[" .. e[1] .. "]"
+        parts[i] = "[" .. e[1] .. "] " .. e[2]
+    end
+    return "/startattack " .. table.concat(conds, "; ") .. "\n/use " .. table.concat(parts, "; ")
+end
+
+-- Feind-Feld auf dem Frame: immer Makrotext mit /startattack; eigene Form-Belegungen ueber
+-- [form:n], Formen ohne eigene Belegung (und "keine Form") fallen auf die Grundbelegung zurueck.
+-- Makros laufen unveraendert (nur ohne Form-Belegung, kein Autoangriff)
 local function HarmSlot(id)
     local def = CDB.forms[0][id]
     local ov = FormOverrides(id)
-    if #ov == 0 then return def end
-    local parts = {}
-    for _, o in ipairs(ov) do parts[#parts + 1] = "[@mouseover,form:" .. o[1] .. "] " .. o[2] end
+    if #ov == 0 and def and def.kind == "macro" then return def end
+    local list = {}
+    for _, o in ipairs(ov) do list[#list + 1] = { "@mouseover,harm,nodead,form:" .. o[1], o[2] } end
     local t = def and def.kind ~= "macro" and Token(def)
-    if t then parts[#parts + 1] = "[@mouseover] " .. t end
-    return { kind = "macrotext", text = "/use " .. table.concat(parts, "; ") }
+    if t then list[#list + 1] = { "@mouseover,harm,nodead", t } end
+    local text = AttackMacro(list)
+    return text and { kind = "macrotext", text = text }
 end
 
 -- Eine Belegung (Freund oder Feind) auf einen Frame legen
@@ -250,28 +266,22 @@ local function ApplySet(f, set, harm)
 end
 
 ------------------------------------------------------------------------
--- Ins Leere (Maus ueber keinem Frame): Mitte, Taste 4/5, Bild auf/ab sind fest belegt und
--- loesen einen Makrotext aus: feindliches Ziel -> Feind-Belegung aufs Ziel, freundliches Ziel ->
--- Freund-Belegung aufs Ziel, sonst (kein Ziel, oder Feind ohne Feind-Belegung) -> Freund auf mich.
--- Feind je Form wie auf den Frames ([form:n], sonst Grundbelegung).
--- Nur Kombinationen (Modifier + Taste), auf denen etwas liegt, werden belegt. Ueber einem Frame gewinnt dessen eigene
--- Bindung (Mausklick geht an den Frame, Bild auf/ab ueber die Hover-Bindung mit Vorrang).
+-- Ins Leere (Maus ueber keinem Frame): Mitte, Seite vorn/hinten, Bild auf/ab loesen nur die
+-- Feind-Belegung aus - auf ein feindliches Ziel, mit Autoangriff (AttackMacro). Freund-Zauber
+-- wirken ins Leere nie (kein Ziel oder freundliches Ziel = nichts). Feind je Form wie auf den
+-- Frames ([form:n], sonst Grundbelegung).
+-- Nur Kombinationen (Modifier + Taste) mit Feind-Belegung werden belegt. Ueber einem Frame gewinnt
+-- dessen eigene Bindung (Mausklick geht an den Frame, Bild auf/ab ueber die Hover-Bindung mit Vorrang).
 ------------------------------------------------------------------------
 -- Attribut ("macro" = Makroname, "macrotext") und Wert fuer eine Taste ins Leere; nil = nichts
-local function VoidAction(friend, harm, ov)
-    if friend and friend.kind == "macro" then return "macro", friend.name end -- Makro zielt selbst
-    if not friend and #ov == 0 and harm and harm.kind == "macro" then return "macro", harm.name end
-    local parts = {}
-    for _, o in ipairs(ov) do parts[#parts + 1] = "[@target,harm,nodead,form:" .. o[1] .. "] " .. o[2] end
+local function VoidAction(harm, ov)
+    if #ov == 0 and harm and harm.kind == "macro" then return "macro", harm.name end -- Makro zielt selbst
+    local list = {}
+    for _, o in ipairs(ov) do list[#list + 1] = { "@target,harm,nodead,form:" .. o[1], o[2] } end
     local h = harm and harm.kind ~= "macro" and Token(harm)
-    if h then parts[#parts + 1] = "[@target,harm,nodead] " .. h end
-    local f = friend and Token(friend)
-    if f then
-        parts[#parts + 1] = "[@target,help] " .. f
-        parts[#parts + 1] = "[@player] " .. f
-    end
-    if #parts == 0 then return nil end
-    return "macrotext", "/use " .. table.concat(parts, "; ")
+    if h then list[#list + 1] = { "@target,harm,nodead", h } end
+    local text = AttackMacro(list)
+    if text then return "macrotext", text end
 end
 
 local function ApplyVoid()
@@ -290,7 +300,7 @@ local function ApplyVoid()
                 local id = SlotId(mod, k)
                 local attr, value
                 if not IsReserved(mod, k) then -- Taste 4 ohne Modifier bleibt Autolaufen
-                    attr, value = VoidAction(CDB.bind[id], CDB.forms[0][id], FormOverrides(id))
+                    attr, value = VoidAction(CDB.forms[0][id], FormOverrides(id))
                 end
                 void:SetAttribute(pre .. "type" .. suf, attr and "macro" or nil)
                 void:SetAttribute(pre .. "macro" .. suf, attr == "macro" and value or nil)
@@ -403,6 +413,7 @@ local function SetBinding(slot, b)
     ApplyBindings()
     RefreshBar()
     ns.RefreshClickSheet() -- ClickSheet.lua (spaeter geladen)
+    ns.RefreshHealMark() -- HealMark.lua (Rang von Heilende Beruehrung)
     return true
 end
 
@@ -429,11 +440,12 @@ local function SlotOnEnter(self)
     else GameTooltip:SetText(self.mod.label .. " + " .. self.k.label) end
     GameTooltip:AddLine(not bar.harm and "Freund" or bar.form == 0 and "Feind, alle Formen"
         or ("Feind in " .. select(2, FormInfo(bar.form))), 0.6, 0.6, 0.6)
-    if self.k.void and not IsReserved(self.mod, self.k) then -- ins Leere ersetzt die Kombination die normale WoW-Belegung
+    -- ins Leere ersetzt eine Feind-Belegung die normale WoW-Belegung der Kombination (Freund nie)
+    if bar.harm and self.k.void and not IsReserved(self.mod, self.k) then
         local action = GetBindingAction(self.mod.key .. self.k.void)
         if action and action ~= "" then
             local name = _G["BINDING_NAME_" .. action] or action
-            local used = CDB.bind[self.id] or AnyHarm(self.id) -- belegt wird nur genau diese Kombination
+            local used = AnyHarm(self.id) -- belegt wird nur genau diese Kombination
             GameTooltip:AddLine((used and "Ersetzt ins Leere: " or "Ersetzt nach dem Belegen ins Leere: ") .. name, 1, 0.82, 0)
         end
     end
