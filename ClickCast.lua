@@ -3,15 +3,32 @@
 --   jede Taste dann auf die Feind-Attribute um, auch im Kampf). Feind zusaetzlich je
 --   Form/Haltung (Baer, Katze, Kampfhaltung, Verstohlenheit ...): Makrotext mit [form:n].
 --   Bindungen je Charakter (SlimFramesCharDB): Modifier (ohne/Shift/Strg/Alt) x Taste
---   (Links, Rechts, Mitte, Maustaste 4/5, Bild auf/ab). Bild auf/ab wirken nur, solange die Maus
---   ueber dem Frame ist (Override-Bindings ueber Secure-Wrapper, auch im Kampf).
---   Einrichten: Bar (/slim click) mit Umschalter Freund/Feind, Zeile je Taste, Spalte je Modifier; Zauber, Gegenstaende, Makros
---   hineinziehen, Rechtsklick entfernt, Herausziehen nimmt auf den Cursor.
---   Fest ohne Modifier (Felder ausgegraut): Links = Ziel, Rechts = Menue, Taste 4 = Autolaufen.
---   Ins Leere (ApplyVoid): Mitte, Taste 4/5, Bild auf/ab wirken auch ohne Frame unter der Maus -
---   aufs Ziel (Freund/Feind je nach Ziel) oder, ohne Ziel, auf mich.
+--   (Links, Rechts, Oben vorn/hinten = Bild auf/ab, Seite vorn/hinten = Maustaste 5/4, Mitte).
+--   Bild auf/ab auf einem Frame: Override-Bindings beim Ueberfahren (Secure-Wrapper, auch im Kampf).
+--   Einrichten: Bar (/slim click) mit Umschalter Freund/Feind, Zeile je Taste, Spalte je Modifier;
+--   Zauber, Gegenstaende, Makros hineinziehen, Rechtsklick entfernt, Herausziehen nimmt auf den Cursor.
+--   Fest ohne Modifier (Felder ausgegraut): Links = Ziel, Rechts = Menue, Seite hinten = Autolaufen.
+--   Ins Leere (ApplyVoid): Mitte, Seite vorn/hinten, Bild auf/ab wirken auch ohne Frame unter der
+--   Maus - aufs Ziel (Freund/Feind je nach Ziel) oder, ohne Ziel, auf mich.
 --   Aenderungen nur ausserhalb des Kampfs (Attribute sicherer Frames).
---   SetupClickCast() nach dem Bauen der Frames, ToggleClickBar() (/slim click)
+--   SetupClickCast() nach dem Bauen der Frames, ToggleClickBar() (/slim click),
+--   ToggleClickDebug() (/slim clickdebug)
+--
+-- Inhalt (Abschnitte mit "----" markiert):
+--   Tabellen    CLICK_FRAMES, MODS (Spalten), KEYS (Zeilen), Datei-Locals (CDB, header, bar, void ...)
+--   Daten       SlotId, RESERVED/IsReserved, Cursor <-> Bindung (CursorBinding, PickupBinding)
+--   Secure      EnterSnippet/WrapFrames (Hover-Bindung Bild auf/ab), Attributnamen (Suffix, AttrNames),
+--               SetSlot, Feind je Form (Token, HarmSet, FormOverrides, AnyHarm, HarmSlot), ApplySet
+--   Ins Leere   VoidAction (Makrotext), ApplyVoid; danach ApplyBindings (alles anwenden, Kampf -> pending)
+--   Bar         Cur/Inherited (gezeigte Belegung), Refresh*, SetBinding, Slots (Drop, Tooltip), BuildBar
+--   Diagnose    /slim clickdebug: PreClick-Hook und Ereignisse im Chat
+--   Start       Ereignisse (Formen, Kampfende), SetupClickCast (DB anlegen/umziehen)
+--
+-- Attributnamen (Beispiel Strg):
+--   Maustaste    ctrl-type1 / Feind ctrl-type-harm1 (Modifier im Klick)
+--   Bild auf     *type-ctrlPageUp / Feind *type-harmctrlPageUp (Modifier steckt in der Taste,
+--                weil G HUB ihn beim Senden loslaesst; Bindung STRG-BILDAUF -> Taste "ctrlPageUp")
+--   ins Leere    Maustaste: ctrl-type-Void5; Bild auf: *type-ctrlVoidPageUp (Button SlimFrames_VoidCast)
 
 local ADDON, ns = ...
 local FLAT, FONT, frames = ns.FLAT, ns.FONT, ns.frames -- Core.lua
@@ -109,16 +126,16 @@ end
 -- waehlt WoW aber noch richtig. Darum jede Kombination direkt auf eine eigene Taste binden
 -- ("ctrlPageUp"); die Attribute dazu tragen "*" als Vorsatz (unabhaengig vom Modifier im Klick).
 
--- Beim Betreten Bild auf/ab (je Modifier eine eigene Taste) auf den Frame legen, beim Verlassen loesen
+-- Beim Betreten Bild auf/ab auf den Frame legen (je Modifier eine eigene Taste, nur belegte
+-- Kombinationen: Attribut "slim-ctrlPageUp", gesetzt in ApplyBindings), beim Verlassen loesen
 local function EnterSnippet()
     local lines = { "local name = self:GetName()" }
     for _, k in ipairs(KEYS) do
         if k.bind then
-            lines[#lines + 1] = ('if self:GetAttribute("slim-%s") then'):format(k.key)
             for _, m in ipairs(MODS) do
-                lines[#lines + 1] = ('  self:SetBindingClick(true, "%s%s", name, "%s%s")'):format(m.key, k.bind, m.name, k.key)
+                lines[#lines + 1] = ('if self:GetAttribute("slim-%s%s") then self:SetBindingClick(true, "%s%s", name, "%s%s") end')
+                    :format(m.name, k.key, m.key, k.bind, m.name, k.key)
             end
-            lines[#lines + 1] = "end"
         end
     end
     return table.concat(lines, "\n")
@@ -310,16 +327,14 @@ local function ApplyBindings()
         end
         ApplySet(f, CDB.bind, false)
         ApplySet(f, nil, true)
-        -- Bild auf/ab beim Ueberfahren nur abfangen, wenn auf der Taste etwas liegt (Freund oder
-        -- Feind, irgendein Modifier; jede Kombination geht an ihre eigene Taste)
+        -- Bild auf/ab beim Ueberfahren nur in Kombinationen abfangen, auf denen etwas liegt
+        -- (Freund oder Feind); freie behalten ihre WoW-Belegung (z.B. Chat blaettern)
         for _, k in ipairs(KEYS) do
             if k.bind then
-                local used = false
                 for _, mod in ipairs(MODS) do
                     local id = SlotId(mod, k)
-                    if CDB.bind[id] or AnyHarm(id) then used = true end
+                    f:SetAttribute("slim-" .. mod.name .. k.key, (CDB.bind[id] ~= nil or AnyHarm(id)) or nil)
                 end
-                f:SetAttribute("slim-" .. k.key, used)
             end
         end
     end
@@ -417,13 +432,7 @@ local function SlotOnEnter(self)
         local action = GetBindingAction(self.mod.key .. self.k.void)
         if action and action ~= "" then
             local name = _G["BINDING_NAME_" .. action] or action
-            local used = CDB.bind[self.id] or AnyHarm(self.id)
-            if self.k.bind then -- Bild auf/ab: alle Varianten, sobald eine belegt ist
-                for _, m in ipairs(MODS) do
-                    local id = SlotId(m, self.k)
-                    if CDB.bind[id] or AnyHarm(id) then used = true end
-                end
-            end
+            local used = CDB.bind[self.id] or AnyHarm(self.id) -- belegt wird nur genau diese Kombination
             GameTooltip:AddLine((used and "Ersetzt ins Leere: " or "Ersetzt nach dem Belegen ins Leere: ") .. name, 1, 0.82, 0)
         end
     end
@@ -588,7 +597,10 @@ local function ToggleClickBar()
     bar:SetShown(not bar:IsShown())
 end
 
--- Diagnose (/slim clickdebug): bei jedem Klick auf Klick-Frames und ins Leere im Chat zeigen,
+------------------------------------------------------------------------
+-- Diagnose
+------------------------------------------------------------------------
+-- /slim clickdebug: bei jedem Klick auf Klick-Frames und ins Leere im Chat zeigen,
 -- welche Taste mit welchem Modifier ankommt und was Blizzard daraus aufloest
 local debugOn, debugHooked = false, false
 local debugEv = CreateFrame("Frame")
@@ -599,10 +611,12 @@ local function DebugClick(self, button, down)
     local suffix = SecureButton_GetButtonSuffix and SecureButton_GetButtonSuffix(button) or "?"
     local mods = (IsShiftKeyDown() and "Shift " or "") .. (IsControlKeyDown() and "Strg " or "") .. (IsAltKeyDown() and "Alt " or "")
     local raw = {}
-    for _, m in ipairs(MODS) do
-        local t = self:GetAttribute(m.prefix .. "type" .. suffix) or self:GetAttribute("*type-" .. m.name .. tostring(button))
+    for _, m in ipairs(MODS) do -- Maustasten: je Modifier; Bild auf/ab: Taste traegt den Modifier (ctrlPageUp)
+        local t = self:GetAttribute(m.prefix .. "type" .. suffix)
         if t then raw[#raw + 1] = (m.prefix == "" and "ohne" or m.prefix) .. "=" .. t end
     end
+    local star = self:GetAttribute("*type" .. suffix)
+    if star then raw[#raw + 1] = "*=" .. star end
     Dbg(("Klick %s %s %s | gedrueckt: %s| belegt: %s"):format(self:GetName() or "?", tostring(button),
         down and "runter" or "hoch", mods ~= "" and mods or "nichts ",
         #raw > 0 and table.concat(raw, " ") or "-"))
