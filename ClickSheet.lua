@@ -35,7 +35,7 @@ for _, k in ipairs(KEYS) do
     if SHOWN[k.key] then ROWS[#ROWS + 1] = k end
 end
 
-local ICON, GAP = 18, 2
+local ICON, GAP = 36, 4 -- Standardgroesse der Aktionsleiste; Abstand = goldener Spaltenrahmen (GAP/2 je Seite)
 local ROW_W = 70        -- Breite der Tastennamen
 local BLOCK_GAP = 10    -- Abstand zwischen Freund und Feind
 local TOP = -32         -- erste Zeile unter Titel und Modifier-Namen
@@ -135,7 +135,7 @@ local function CreateSlot(mod, k, harm, x, y)
     bg:SetAllPoints()
     bg:SetColorTexture(0, 0, 0, 0.8)
     s.icon = s:CreateTexture(nil, "ARTWORK")
-    s.icon:SetPoint("TOPLEFT", 1, -1); s.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+    s.icon:SetAllPoints() -- volle Feldgroesse, ohne Rand
     s.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     -- Abklingzeit (inkl. GCD), ohne Zahlen: dafuer sind die Felder zu klein
     s.cd = CreateFrame("Cooldown", nil, s, "CooldownFrameTemplate")
@@ -223,9 +223,24 @@ local function RefreshUsable()
     for _, s in ipairs(sheet.slots) do Paint(s) end
 end
 
+-- Neuer Weg (wie Blizzards Aktionsleiste): Dauer-Objekt statt Start/Dauer. Im Kampf sind
+-- Start/Dauer secret values, die SetCooldown nicht nimmt (z. B. Wutanfall, nur im Kampf genutzt);
+-- das Dauer-Objekt darf der Cooldown-Frame trotzdem anzeigen. -> true, wenn gesetzt
+local function SetCdFromDuration(s)
+    if not (C_Spell and C_Spell.GetSpellCooldownDuration and s.cd.SetCooldownFromDurationObject) then
+        return false
+    end
+    local d = C_Spell.GetSpellCooldownDuration(s.rid)
+    if not d then return false end
+    s.cd:SetCooldownFromDurationObject(d, true) -- true: bei Dauer 0 leeren
+    return true
+end
+
 -- Werte nur durchreichen (koennen secret sein), daher alles in pcall
 local function SetCd(s)
     if s.kind == "spell" then
+        local ok, set = pcall(SetCdFromDuration, s)
+        if ok and set then return end
         if C_Spell and C_Spell.GetSpellCooldown then
             local c = C_Spell.GetSpellCooldown(s.rid)
             if c then s.cd:SetCooldown(c.startTime, c.duration, c.modRate) return end
@@ -377,9 +392,9 @@ local function Build()
             fs:SetPoint("BOTTOM", sheet, "TOPLEFT", x + ICON / 2, TOP - 2)
             col.labels[#col.labels + 1] = fs
             local bg = sheet:CreateTexture(nil, "BORDER")
-            bg:SetPoint("TOPLEFT", x - 1, TOP + 1)
-            bg:SetSize(ICON + 2, #ROWS * (ICON + GAP) - GAP + 2)
-            bg:SetColorTexture(1, 0.82, 0, 0.35)
+            bg:SetPoint("TOPLEFT", x - GAP / 2, TOP + GAP / 2)
+            bg:SetSize(ICON + GAP, #ROWS * (ICON + GAP))
+            bg:SetColorTexture(1, 0.82, 0, 0.6)
             bg:SetAlpha(0)
             col.bg[#col.bg + 1] = bg
         end

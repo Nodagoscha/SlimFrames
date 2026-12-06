@@ -9,9 +9,9 @@ local DB, defaults, frames, ORDER, UpdatePlayerVisibility = ns.DB, ns.defaults, 
 local ShowCombatDot, UpdateLeaderIcon, UpdatePvPIcon = ns.ShowCombatDot, ns.UpdateLeaderIcon, ns.UpdatePvPIcon -- Markers.lua
 local CreateBlockCaps, LayoutBlockCaps = ns.CreateBlockCaps, ns.LayoutBlockCaps -- Party.lua
 local UpdateThreat = ns.UpdateThreat -- Bars.lua
-local ApplyAll, ApplyMirror, CreateAuraBars = ns.ApplyAll, ns.ApplyMirror, ns.CreateAuraBars -- Layout.lua
+local ApplyAll, CreateAuraBars = ns.ApplyAll, ns.CreateAuraBars -- Layout.lua
 local CreateClassBar = ns.CreateClassBar -- ClassBars.lua
-local CreatePartyBuffs = ns.CreatePartyBuffs -- PartyBuffs.lua
+local CreateHerbMark, CreatePartyBuffs = ns.CreateHerbMark, ns.CreatePartyBuffs -- PartyBuffs.lua
 local CreateHots = ns.CreateHots -- Hots.lua
 local ResetAllPositions = ns.ResetAllPositions -- Mover.lua
 local CreateUnitFrame, EndModes, HideBlizzard, SetTestMode, Update = ns.CreateUnitFrame, ns.EndModes, ns.HideBlizzard, ns.SetTestMode, ns.Update -- UnitFrame.lua
@@ -39,11 +39,13 @@ local function BuildFrames()
     CreateAuraBars(frames.target)
     CreateClassBar(frames.player)
     CreateHots(frames.player) -- Druide: eigene HoTs als ablaufende Striche
-    for i = 0, 4 do -- Druide: MdW-Markierung, danach Lage setzen (party0 = ich)
+    CreatePartyBuffs(frames.player) -- Druide: MdW-/Satt-Markierung
+    CreateHerbMark(frames.player) -- Kraeutersuche nicht aktiv
+    for i = 0, 4 do -- Druide: MdW-Markierung und HoTs (party0 = ich)
         local f = frames["party" .. i]
         CreatePartyBuffs(f)
+        CreateHerbMark(f)
         CreateHots(f)
-        if f.motw then ApplyMirror(f) end
     end
     CreateBlockCaps()
     LayoutBlockCaps()

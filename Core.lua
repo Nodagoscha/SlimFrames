@@ -41,8 +41,8 @@ local TEST = {
     targettarget = { name = "Heiler", class = "PRIEST", hp = 0.93, pp = 0.80 },
     pet          = { name = "Begleiter", hp = 0.80, pp = 0.50, power = "FOCUS", happiness = 3 },
     focus        = { name = "Fokus-Gegner", hp = 0.45, pp = 0.25, reaction = 4, cast = 0.3 },
-    party1       = { name = "Tank", class = "WARRIOR", hp = 0.74, pp = 0.35, power = "RAGE", leader = true, motw = true },
-    party2       = { name = "Magierin", class = "MAGE", hp = 0.55, pp = 0.90 },
+    party1       = { name = "Tank", class = "WARRIOR", hp = 0.74, pp = 0.35, power = "RAGE", leader = true, motw = true, fed = true },
+    party2       = { name = "Magierin", class = "MAGE", hp = 0.55, pp = 0.90, fed = true },
     party3       = { name = "Jaegerin", class = "HUNTER", hp = 1.00, pp = 0.60, power = "FOCUS", motw = true },
     party4       = { name = "Schurke", class = "ROGUE", hp = 0.31, pp = 0.75, power = "ENERGY" },
 }
