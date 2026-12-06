@@ -1,17 +1,16 @@
--- SlimFrames: Buff-Markierungen an Player- und Gruppenframes (nur fuer Druiden)
---   Wie der Totenkopf-Doppelstreifen (Media.lua SetCapMarks), aber auf der rechten Klammer und
---   jeder Streifen mit eigener Bedeutung (rot = fehlt):
---     oben  Mal der Wildnis (oder Gabe der Wildnis, von irgendeinem Druiden)
+-- SlimFrames: Markierungen auf den Klammern, rot = fehlt (wie der Totenkopf-Streifen, Media.lua SetCapMarks)
+--   Rechte Klammer, mittig: Mal der Wildnis (oder Gabe der Wildnis, von irgendeinem Druiden);
+--     nur Druiden, Player und Gruppe (Gruppe: auf der Block-Klammer, Party.lua)
+--   Linke Klammer, nur Player-Frame, jede Klasse:
+--     oben  Kraeutersuche (kennen, aber nicht aktiv)
 --     unten Satt (Essens-Buff)
---   Gruppe: auf der Block-Klammer (Party.lua).
---   Die Auren duerfen wir im Kampf nicht lesen. Deshalb liegt jeder rote Streifen immer da; hat
---   das Mitglied den Buff, zeichnet Blizzards AuraContainer darueber ein Stueck der normalen
+--   Buffs: Die Auren duerfen wir im Kampf nicht lesen. Deshalb liegt jeder rote Streifen immer da;
+--   ist der Buff da, zeichnet Blizzards AuraContainer darueber ein Stueck der normalen
 --   Klammer-Textur und deckt ihn ab.
+--   Kraeutersuche ist keine Aura im Kampf-Sinn: wir fragen sie direkt ab (Minimap-Verfolgung,
+--   notfalls Buff).
 --   Klammer-Form "Ohne": keine Markierung (wie beim Totenkopf).
 --   CreatePartyBuffs(f) -> f.buffs, RefreshPartyBuffs(f); Testmodus: TEST[unit].motw / .fed
---   Kraeutersuche (jede Klasse mit Kraeuterkunde): oberer Streifen auf der LINKEN Klammer von
---   Player und party0 (= ich), rot = Kraeutersuche kennen, aber nicht aktiv. Die Verfolgung ist
---   keine Aura im Kampf-Sinn: wir fragen sie direkt ab (Minimap-Verfolgung, notfalls Buff).
 --   CreateHerbMark(f) -> f.herb, RefreshHerbMark(f); Testmodus: TEST[unit].herbs
 
 local ADDON, ns = ...
@@ -21,10 +20,11 @@ local CapStyle, MEDIA = ns.CapStyle, ns.MEDIA -- Media.lua
 local SKULL_RED, SKULL_H, SKULL_GAP = ns.SKULL_RED, ns.SKULL_H, ns.SKULL_GAP -- Media.lua
 local NewHolderContainer, PokeContainer = ns.NewHolderContainer, ns.PokeContainer -- Dots.lua
 
--- top: oberer Streifen (true) oder unterer; key: auch Feld in TEST[unit] (Testmodus)
+-- key: auch Feld in TEST[unit] (Testmodus); pos: "top"/"mid"/"bottom"; left: linke Klammer;
+-- druid: nur fuer Druiden; player: nur am Player-Frame
 local BUFFS = {
     {
-        key = "motw", top = true,
+        key = "motw", pos = "mid", left = false, druid = true, player = false,
         spells = {
             -- Mal der Wildnis, Raenge 1-9 (Rang 1 = aktuelle ID)
             [1126] = true, [5232] = true, [6756] = true, [5234] = true, [8907] = true,
@@ -34,7 +34,7 @@ local BUFFS = {
         },
     },
     {
-        key = "fed", top = false,
+        key = "fed", pos = "bottom", left = true, druid = false, player = true,
         spells = {
             -- "Satt" (Well Fed), alle IDs laut Wowhead (WoW Forever)
             [19705] = true, [19706] = true, [19708] = true, [19709] = true, [19710] = true,
@@ -58,7 +58,7 @@ local function CapSlice(t, s, left)
 end
 
 -- Wird von Blizzard fuer den Aura-Button aufgerufen: unsichtbares Icon + Klammer-Stueck als Deckel
-local function StyleButton(button, w)
+local function StyleButton(button, w, left)
     button:SetSize(w, SKULL_H)
     button:SetAlpha(1)
     local icon = button:CreateTexture(nil, "ARTWORK")
@@ -68,19 +68,22 @@ local function StyleButton(button, w)
     icon:Show()
     local cover = button:CreateTexture(nil, "OVERLAY")
     cover:SetAllPoints(button)
-    CapSlice(cover, CapStyle())
+    CapSlice(cover, CapStyle(), left)
     cover:Show()
     button:SetIcon(icon)
     if button.SetMouseClickEnabled then button:SetMouseClickEnabled(false) end
     if button.SetMouseMotionEnabled then button:SetMouseMotionEnabled(false) end
 end
 
--- Halter auf eine Klammer legen, oben/unten wie die Totenkopf-Streifen
-local function PlaceMark(f, holder, s, top, left)
+-- Halter auf eine Klammer legen: oben/unten wie die Totenkopf-Streifen, mittig dazwischen
+local function PlaceMark(f, holder, s, pos, left)
     local size = PixelUtil and PixelUtil.SetSize or function(t, w, h) t:SetSize(w, h) end
     local point = PixelUtil and PixelUtil.SetPoint or function(t, ...) t:SetPoint(...) end
     local mid = math.floor(f:GetHeight() / 2)
-    local y = top and -(mid - SKULL_GAP / 2 - SKULL_H) or -(mid + SKULL_GAP / 2)
+    local y
+    if pos == "top" then y = -(mid - SKULL_GAP / 2 - SKULL_H)
+    elseif pos == "bottom" then y = -(mid + SKULL_GAP / 2)
+    else y = -(mid - SKULL_H / 2) end
     size(holder, s.w, SKULL_H)
     holder:ClearAllPoints()
     if left then
@@ -108,22 +111,31 @@ local function NewMarkRoot(f)
     return root
 end
 
--- Nur Druiden, nur Player- und Gruppenframes
+-- Welche Buffs bekommt dieser Frame? (Player und Gruppe; siehe BUFFS)
+local function WantsBuff(f, def)
+    if def.druid and PlayerClass() ~= "DRUID" then return false end
+    if def.player then return f.key == "player" end
+    return f.key == "player" or f.key:find("^party") ~= nil
+end
+
 local function CreatePartyBuffs(f)
-    if PlayerClass() ~= "DRUID" or not (f.key == "player" or f.key:find("^party")) then return end
     local s = CapStyle()
     local w = s.w or 3
-    local root = NewMarkRoot(f)
-    root.holders = {}
+    local root
     for _, def in ipairs(BUFFS) do
-        local holder = NewMarkHolder(root)
-        holder.def = def
-        if s.tex then PlaceMark(f, holder, s, def.top) end
-        -- HELPFUL ohne PLAYER: Buff von jedem zaehlt; nil, wenn der Client keinen Container kennt
-        holder.aura = NewHolderContainer(holder, f.unit, "slimBuff_" .. def.key, "HELPFUL",
-            { includeSpellIDs = def.spells }, w, SKULL_H, function(button) StyleButton(button, w) end)
-        root.holders[#root.holders + 1] = holder
+        if WantsBuff(f, def) then
+            root = root or NewMarkRoot(f)
+            root.holders = root.holders or {}
+            local holder = NewMarkHolder(root)
+            holder.def = def
+            if s.tex then PlaceMark(f, holder, s, def.pos, def.left) end
+            -- HELPFUL ohne PLAYER: Buff von jedem zaehlt; nil, wenn der Client keinen Container kennt
+            holder.aura = NewHolderContainer(holder, f.unit, "slimBuff_" .. def.key, "HELPFUL",
+                { includeSpellIDs = def.spells }, w, SKULL_H, function(button) StyleButton(button, w, def.left) end)
+            root.holders[#root.holders + 1] = holder
+        end
     end
+    if not root then return end
     f.buffs = root
     f:RegisterUnitEvent("UNIT_AURA", f.unit) -- Buff an/aus -> Container neu befuellen
 end
@@ -138,7 +150,7 @@ local function RefreshPartyBuffs(f)
     local t = TEST[f.unit] or {}
     for _, holder in ipairs(root.holders) do
         -- Klammer-Form kann sich geaendert haben; im Kampf nichts an Frames verankern
-        if not InCombatLockdown() then PlaceMark(f, holder, s, holder.def.top) end
+        if not InCombatLockdown() then PlaceMark(f, holder, s, holder.def.pos, holder.def.left) end
         if S.testMode then
             if holder.aura then holder.aura:Hide() end
             holder.mark:SetShown(t[holder.def.key] ~= true)
@@ -155,7 +167,7 @@ end
 ------------------------------------------------------------------------
 -- Kraeutersuche
 ------------------------------------------------------------------------
-local herbFrames = {} -- Frames mit Markierung (Player, party0)
+local herbFrames = {} -- Frames mit Markierung (nur Player)
 
 local function KnowsFindHerbs()
     if IsPlayerSpell then return IsPlayerSpell(FIND_HERBS) == true end
@@ -192,9 +204,9 @@ local function FindHerbsActive()
     return active
 end
 
--- Nur Player und party0 (= ich in der Gruppe); jede Klasse
+-- Nur Player-Frame; jede Klasse
 local function CreateHerbMark(f)
-    if f.key ~= "player" and f.key ~= "party0" then return end
+    if f.key ~= "player" then return end
     local root = NewMarkRoot(f)
     root.holder = NewMarkHolder(root)
     f.herb = root
@@ -219,7 +231,7 @@ local function RefreshHerbMark(f)
     local s = CapStyle()
     root:SetShown(s.tex ~= nil) -- ClearFrame versteckt es bei leerem Frame
     if not s.tex then return end
-    if not InCombatLockdown() then PlaceMark(f, root.holder, s, true, true) end
+    if not InCombatLockdown() then PlaceMark(f, root.holder, s, "top", true) end
     PaintHerbMark(f)
 end
 
