@@ -41,7 +41,7 @@ local function BuildFrames()
     CreateHots(frames.player) -- Druide: eigene HoTs als ablaufende Striche
     CreatePartyBuffs(frames.player) -- Druide: MdW-/Satt-Markierung
     CreateHerbMark(frames.player) -- Kraeutersuche nicht aktiv
-    for i = 0, 4 do -- Druide: MdW-Markierung und HoTs (party0 = ich)
+    for i = 0, 4 do -- Buff-/Kraeutersuche-Markierungen und HoTs (party0 = ich)
         local f = frames["party" .. i]
         CreatePartyBuffs(f)
         CreateHerbMark(f)

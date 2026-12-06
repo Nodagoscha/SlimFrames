@@ -70,7 +70,7 @@ local function NewAuraContainer(o)
     return c
 end
 
--- Ein einzelnes Element (w x h), das seinen Halter fuellt (MdW-Markierung, HoT-Strich)
+-- Ein einzelnes Element (w x h), das seinen Halter fuellt (Buff-Markierung, HoT-Strich)
 local function NewHolderContainer(holder, unit, group, filter, candidates, w, h, init)
     return NewAuraContainer({
         parent = holder, unit = unit, group = group, filter = filter, max = 1,

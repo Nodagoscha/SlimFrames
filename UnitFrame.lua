@@ -55,7 +55,7 @@ local function UpdateTest(f)
     if f.cast then
         if d.cast then SetFraction(f.cast, d.cast); f.cast:Show() else f.cast:Hide() end
     end
-    if f.motw then RefreshPartyBuffs(f) end
+    if f.buffs then RefreshPartyBuffs(f) end
     if f.herb then RefreshHerbMark(f) end
     if f.hots then RefreshHots(f) end
     if f.dots then
@@ -74,7 +74,7 @@ end
 
 -- Einheit existiert nicht (kein Ziel, kein Begleiter ...): Frame leeren.
 -- Optionale Teile, die nicht jeder Frame hat:
-local OPTIONAL_PARTS = { "cast", "threat", "happy", "raidIcon", "leader", "pvp", "motw", "herb", "hots" }
+local OPTIONAL_PARTS = { "cast", "threat", "happy", "raidIcon", "leader", "pvp", "buffs", "herb", "hots" }
 
 local function ClearFrame(f)
     f.hpText:SetText("")
@@ -105,7 +105,7 @@ local function Update(f)
     if f.pvp then UpdatePvPIcon(f) end
     HideTestDots(f) -- echte Aura-Balken zeichnet der AuraContainer
     if f.dotContainer then RefreshNativeDots(f) end
-    if f.motw then RefreshPartyBuffs(f) end
+    if f.buffs then RefreshPartyBuffs(f) end
     if f.herb then RefreshHerbMark(f) end
     if f.hots then RefreshHots(f) end
 end
@@ -142,7 +142,7 @@ local function OnUnitEvent(f, event)
         UpdateThreat(f)
     elseif part == "aura" then
         if f.dotContainer then RefreshNativeDots(f) end -- nur den Container anstossen
-        if f.motw then RefreshPartyBuffs(f) end
+        if f.buffs then RefreshPartyBuffs(f) end
         if f.hots then RefreshHots(f) end
     end
 end

@@ -8,11 +8,11 @@
 --   das Mitglied den Buff, zeichnet Blizzards AuraContainer darueber ein Stueck der normalen
 --   Klammer-Textur und deckt ihn ab.
 --   Klammer-Form "Ohne": keine Markierung (wie beim Totenkopf).
---   CreatePartyBuffs(f), RefreshPartyBuffs(f); Testmodus: TEST[unit].motw / .fed
+--   CreatePartyBuffs(f) -> f.buffs, RefreshPartyBuffs(f); Testmodus: TEST[unit].motw / .fed
 --   Kraeutersuche (jede Klasse mit Kraeuterkunde): oberer Streifen auf der LINKEN Klammer von
 --   Player und party0 (= ich), rot = Kraeutersuche kennen, aber nicht aktiv. Die Verfolgung ist
 --   keine Aura im Kampf-Sinn: wir fragen sie direkt ab (Minimap-Verfolgung, notfalls Buff).
---   CreateHerbMark(f), RefreshHerbMark(f); Testmodus: TEST[unit].herbs
+--   CreateHerbMark(f) -> f.herb, RefreshHerbMark(f); Testmodus: TEST[unit].herbs
 
 local ADDON, ns = ...
 local S = ns.state
@@ -21,10 +21,10 @@ local CapStyle, MEDIA = ns.CapStyle, ns.MEDIA -- Media.lua
 local SKULL_RED, SKULL_H, SKULL_GAP = ns.SKULL_RED, ns.SKULL_H, ns.SKULL_GAP -- Media.lua
 local NewHolderContainer, PokeContainer = ns.NewHolderContainer, ns.PokeContainer -- Dots.lua
 
--- top: oberer Streifen (true) oder unterer; test: Feld in TEST[unit]
+-- top: oberer Streifen (true) oder unterer; key: auch Feld in TEST[unit] (Testmodus)
 local BUFFS = {
     {
-        key = "motw", top = true, test = "motw",
+        key = "motw", top = true,
         spells = {
             -- Mal der Wildnis, Raenge 1-9 (Rang 1 = aktuelle ID)
             [1126] = true, [5232] = true, [6756] = true, [5234] = true, [8907] = true,
@@ -34,7 +34,7 @@ local BUFFS = {
         },
     },
     {
-        key = "fed", top = false, test = "fed",
+        key = "fed", top = false,
         spells = {
             -- "Satt" (Well Fed), alle IDs laut Wowhead (WoW Forever)
             [19705] = true, [19706] = true, [19708] = true, [19709] = true, [19710] = true,
@@ -124,13 +124,13 @@ local function CreatePartyBuffs(f)
             { includeSpellIDs = def.spells }, w, SKULL_H, function(button) StyleButton(button, w) end)
         root.holders[#root.holders + 1] = holder
     end
-    f.motw = root
+    f.buffs = root
     f:RegisterUnitEvent("UNIT_AURA", f.unit) -- Buff an/aus -> Container neu befuellen
 end
 
 -- Testmodus: Streifen nach TEST (Container aus); sonst Container anstossen
 local function RefreshPartyBuffs(f)
-    local root = f.motw
+    local root = f.buffs
     if not root then return end
     local s = CapStyle()
     root:SetShown(s.tex ~= nil) -- ClearFrame versteckt es bei leerem Frame
@@ -141,7 +141,7 @@ local function RefreshPartyBuffs(f)
         if not InCombatLockdown() then PlaceMark(f, holder, s, holder.def.top) end
         if S.testMode then
             if holder.aura then holder.aura:Hide() end
-            holder.mark:SetShown(t[holder.def.test] ~= true)
+            holder.mark:SetShown(t[holder.def.key] ~= true)
         else
             holder.mark:Show()
             if holder.aura then
@@ -201,13 +201,8 @@ local function CreateHerbMark(f)
     herbFrames[#herbFrames + 1] = f
 end
 
-local function RefreshHerbMark(f)
-    local root = f.herb
-    if not root then return end
-    local s = CapStyle()
-    root:SetShown(s.tex ~= nil) -- ClearFrame versteckt es bei leerem Frame
-    if not s.tex then return end
-    if not InCombatLockdown() then PlaceMark(f, root.holder, s, true, true) end
+-- Nur ein-/ausblenden (Ereignisse); Lage setzt RefreshHerbMark
+local function PaintHerbMark(f)
     local missing
     if S.testMode then
         local t = TEST[f.unit] or {}
@@ -215,17 +210,27 @@ local function RefreshHerbMark(f)
     else
         missing = KnowsFindHerbs() and not FindHerbsActive()
     end
-    root.holder.mark:SetShown(missing)
+    f.herb.holder.mark:SetShown(missing)
 end
 
--- Verfolgung, Zauberbuch (Beruf gelernt/verlernt) oder Buff geaendert
+local function RefreshHerbMark(f)
+    local root = f.herb
+    if not root then return end
+    local s = CapStyle()
+    root:SetShown(s.tex ~= nil) -- ClearFrame versteckt es bei leerem Frame
+    if not s.tex then return end
+    if not InCombatLockdown() then PlaceMark(f, root.holder, s, true, true) end
+    PaintHerbMark(f)
+end
+
+-- Verfolgung, Zauberbuch (Beruf gelernt/verlernt) oder Buff (alte Clients: Verfolgung als Buff)
 local herbEvents = CreateFrame("Frame")
 for _, e in ipairs({ "MINIMAP_UPDATE_TRACKING", "SPELLS_CHANGED", "LEARNED_SPELL_IN_TAB", "SKILL_LINES_CHANGED" }) do
     pcall(herbEvents.RegisterEvent, herbEvents, e)
 end
 pcall(herbEvents.RegisterUnitEvent, herbEvents, "UNIT_AURA", "player")
 herbEvents:SetScript("OnEvent", function()
-    for _, f in ipairs(herbFrames) do RefreshHerbMark(f) end
+    for _, f in ipairs(herbFrames) do PaintHerbMark(f) end
 end)
 
 -- fuer die anderen Dateien

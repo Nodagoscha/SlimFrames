@@ -19,9 +19,9 @@
 --   GetClickSheetScale/SetClickSheetScale (Icongroesse als Faktor; Optionen, Config.lua),
 --   RefreshClickSheet() ruft ClickCast.lua nach jeder Aenderung (ueber ns, wird spaeter geladen)
 --
--- Inhalt: Hilfen (Label, FormName) - Felder (SlotOnEnter, Belegen: Target/Drop/Take/Clear, CreateSlot) - Zustand wie Aktionsleiste
+-- Inhalt: Hilfen (Label, FormName) - Felder (Locked, SlotOnEnter, Belegen: Target/Drop/Take/Clear, Chrome, CreateSlot) - Zustand wie Aktionsleiste
 --   (Resolve, UsableRaw, RefreshUsable, RefreshCooldowns, RefreshActive, RefreshRange, RefreshCounts) - Refresh -
---   Build (Aufbau, Ereignisse nur solange sichtbar) - Toggle/Setup
+--   Layout (Groesse/Lage nach ICON), Build (Aufbau, Ereignisse nur solange sichtbar) - Toggle/Setup/Optionen (ApplyLock, Scale)
 
 local ADDON, ns = ...
 local FLAT, FONT = ns.FLAT, ns.FONT -- Core.lua
@@ -518,8 +518,6 @@ local function ToggleClickSheet()
     SetClickSheetShown(not IsClickSheetShown())
 end
 
-local IsClickSheetLocked = Locked
-
 -- Fixiert: nur Icons + goldener Rahmen, Hintergrund klickt durch; sonst voller Zettel
 local function ApplyLock()
     local locked = Locked()
@@ -560,7 +558,7 @@ ns.SetupClickSheet = SetupClickSheet
 ns.ToggleClickSheet = ToggleClickSheet
 ns.IsClickSheetShown = IsClickSheetShown
 ns.SetClickSheetShown = SetClickSheetShown
-ns.IsClickSheetLocked = IsClickSheetLocked
+ns.IsClickSheetLocked = Locked
 ns.SetClickSheetLocked = SetClickSheetLocked
 ns.GetClickSheetScale = GetClickSheetScale
 ns.SetClickSheetScale = SetClickSheetScale
