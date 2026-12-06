@@ -5,24 +5,23 @@
 --   Bindungen je Charakter (SlimFramesCharDB): Modifier (ohne/Shift/Strg/Alt) x Taste
 --   (Links, Rechts, Oben vorn/hinten = Bild auf/ab, Seite vorn/hinten = Maustaste 5/4, Mitte).
 --   Bild auf/ab auf einem Frame: Override-Bindings beim Ueberfahren (Secure-Wrapper, auch im Kampf).
---   Einrichten: Bar (/slim click) mit Umschalter Freund/Feind, Zeile je Taste, Spalte je Modifier;
---   Zauber, Gegenstaende, Makros hineinziehen, Rechtsklick entfernt, Herausziehen nimmt auf den Cursor.
+--   Einrichten im Spickzettel (ClickSheet.lua, /slim spick): Zauber, Gegenstaende, Makros hineinziehen,
+--   Rechtsklick entfernt, Herausziehen nimmt auf den Cursor.
 --   Fest ohne Modifier (Felder ausgegraut): Links = Ziel, Rechts = Menue, Seite hinten = Autolaufen.
 --   Feind-Belegungen starten immer den Autoangriff (/startattack vor dem Zauber, AttackMacro).
 --   Ins Leere (ApplyVoid): Mitte, Seite vorn/hinten, Bild auf/ab wirken auch ohne Frame unter der
 --   Maus - nur die Feind-Belegung aufs feindliche Ziel; Freund-Zauber nie.
 --   Aenderungen nur ausserhalb des Kampfs (Attribute sicherer Frames).
---   SetupClickCast() nach dem Bauen der Frames, ToggleClickBar() (/slim click),
+--   SetupClickCast() nach dem Bauen der Frames,
 --   ToggleClickDebug() (/slim clickdebug); Spickzettel in ClickSheet.lua (nutzt die Click*-Exporte)
 --
 -- Inhalt (Abschnitte mit "----" markiert):
---   Tabellen    CLICK_FRAMES, MODS (Spalten), KEYS (Zeilen), Datei-Locals (CDB, header, bar, void ...)
+--   Tabellen    CLICK_FRAMES, MODS (Spalten), KEYS (Zeilen), Datei-Locals (CDB, header, void ...)
 --   Daten       SlotId, RESERVED/IsReserved, SpellSubtext/SetSpellTooltip, Cursor <-> Bindung (CursorBinding, PickupBinding)
 --   Secure      EnterSnippet/WrapFrames (Hover-Bindung Bild auf/ab), Attributnamen (Suffix, AttrNames),
 --               SetSlot, Feind je Form (Token, HarmSet, FormOverrides, AnyHarm, AttackMacro, HarmSlot), ApplySet
 --   Ins Leere   VoidAction (Makrotext, nur Feind), ApplyVoid; danach ApplyBindings (alles anwenden, Kampf -> pending)
---   Bar         Cur/Inherited (gezeigte Belegung), Refresh*, SetClickBinding/DropCursor/VoidHint (auch
---               Spickzettel), SetBinding, Slots (Drop, Tooltip), BuildBar
+--   Belegen     SetClickBinding, DropCursor, VoidHint (fuer den Spickzettel)
 --   Diagnose    /slim clickdebug: PreClick-Hook und Ereignisse im Chat
 --   Start       Ereignisse (Formen, Kampfende), SetupClickCast (DB anlegen/umziehen)
 --
@@ -33,7 +32,7 @@
 --   ins Leere    Maustaste: ctrl-type-Void5; Bild auf: *type-ctrlVoidPageUp (Button SlimFrames_VoidCast)
 
 local ADDON, ns = ...
-local FLAT, FONT, frames = ns.FLAT, ns.FONT, ns.frames -- Core.lua
+local frames = ns.frames -- Core.lua
 local NotInCombat = ns.NotInCombat -- UnitFrame.lua
 
 local CLICK_FRAMES = { "player", "target", "party0", "party1", "party2", "party3", "party4" }
@@ -46,7 +45,7 @@ local MODS = {
 }
 -- suffix: Endung der Secure-Attribute (type1, type-PageUp ...); bind: Taste fuer Override-Bindings
 -- beim Ueberfahren eines Frames; void: Taste, die auch ins Leere wirkt (siehe ApplyVoid)
--- Reihenfolge = Zeilen in der Bar. Namen nach der Lage an der Maus (G502): "Oben" = die beiden
+-- Reihenfolge = Zeilen im Spickzettel. Namen nach der Lage an der Maus (G502): "Oben" = die beiden
 -- Tasten links neben der linken Maustaste (in G HUB auf Bild auf/ab gelegt), "Seite" = Daumentasten
 local KEYS = {
     { key = "1", suffix = "1", label = "Links" },
@@ -58,13 +57,10 @@ local KEYS = {
     { key = "3", suffix = "3", label = "Mitte",   void = "BUTTON3" },
 }
 local KINDS = { "spell", "item", "macro", "macrotext" } -- Attribute, die eine Bindung setzen kann
-local SLOT, GAP, LABEL_W = 32, 4, 44 -- LABEL_W: Einzug der Formen-Leiste
-local ROW_W, BAR_W = 76, 320           -- Breite der Tastennamen links, Breite der Bar
 
 local CDB      -- SlimFramesCharDB: { bind = { [prefix .. key] = {kind, id, name} },
                --   forms = { [0] = Feind-Grundbelegung, [n] = Feind in Form n }, pos }
 local header   -- SecureHandler fuer die Enter/Leave-Wrapper
-local bar      -- Einrichtungs-Bar
 local pending  -- Anwenden im Kampf verschoben
 local void     -- unsichtbarer Secure-Button fuer Klicks ins Leere
 local numForms = 0 -- Formen/Haltungen des Charakters (Druide, Krieger, Schurke: Verstohlenheit ...)
@@ -372,79 +368,21 @@ local function ApplyBindings()
 end
 
 ------------------------------------------------------------------------
--- Bar zum Einrichten
+-- Belegen (fuer den Spickzettel, ClickSheet.lua)
 ------------------------------------------------------------------------
--- Belegung, die die Bar gerade zeigt (Freund, Feind-Grundbelegung oder Feind in einer Form)
-local function Cur()
-    return bar.harm and HarmSet(bar.form) or CDB.bind
-end
-
--- In einer Form ohne eigene Belegung: geerbte Grundbelegung (blass gezeigt)
-local function Inherited(id)
-    if bar.harm and bar.form > 0 and not Cur()[id] then return CDB.forms[0][id] end
-end
-
-local function RefreshSlot(slot)
-    local b = Cur()[slot.id]
-    local inh = Inherited(slot.id)
-    local icon = BindingIcon(b or inh)
-    slot.icon:SetTexture(icon or nil)
-    slot.icon:SetShown(icon ~= nil)
-    local off = IsReserved(slot.mod, slot.k)
-    slot.icon:SetDesaturated(off or inh ~= nil)
-    slot.icon:SetAlpha(inh and 0.45 or 1)
-    slot:SetAlpha(off and 0.35 or 1)
-end
-
--- Formen-Leiste: "Alle" + ein Symbol je Form; nur fuer Feind nutzbar (bei Freund ausgegraut)
-local function FormInfo(i)
-    local icon, _, _, spellID = GetShapeshiftFormInfo(i)
-    return icon, type(spellID) == "number" and SpellName(spellID) or ("Form " .. i)
-end
-
-local function RefreshForms()
-    if bar.form > numForms then bar.form = 0 end
-    for i, btn in pairs(bar.forms) do
-        local exists = i <= numForms
-        btn:SetShown(exists) -- nur Formen, die der Charakter hat
-        if exists then
-            if i > 0 then btn.icon:SetTexture((FormInfo(i))) end
-            local sel = bar.harm and i == bar.form
-            btn.bg:SetColorTexture(sel and 1 or 0, sel and 0.82 or 0, 0, 1)
-            btn:SetAlpha(bar.harm and 1 or 0.35)
-        end
-    end
-end
-
-local function RefreshBar()
-    if not bar then return end
-    for _, slot in ipairs(bar.slots) do RefreshSlot(slot) end
-    RefreshForms()
-    for _, tab in ipairs(bar.tabs) do
-        local on = tab.harm == bar.harm
-        tab.bg:SetColorTexture(on and 0.25 or 0.1, on and 0.25 or 0.1, on and 0.28 or 0.12, 1)
-        tab.text:SetTextColor(unpack(on and tab.color or { 0.6, 0.6, 0.6 }))
-    end
-end
-
 -- Belegung eines Felds setzen/leeren (b = nil); harm: Feind in form (0 = alle Formen).
--- Gemeinsam fuer Bar und Spickzettel; im Kampf gesperrt
+-- Im Kampf gesperrt
 local function SetClickBinding(harm, form, id, b)
     if not NotInCombat() then return false end
     if harm then HarmSet(form)[id] = b else CDB.bind[id] = b end
     ApplyBindings()
-    RefreshBar()
     ns.RefreshClickSheet() -- ClickSheet.lua (spaeter geladen)
     ns.RefreshHealMark() -- HealMark.lua (Rang von Heilende Beruehrung)
     return true
 end
 
-local function SetBinding(slot, b)
-    return SetClickBinding(bar.harm, bar.form, slot.id, b)
-end
-
 -- Was am Cursor haengt auf ein Feld legen; die alte eigene Belegung (old) kommt auf den
--- Cursor (Tauschen wie auf der Aktionsleiste). Gemeinsam fuer Bar und Spickzettel
+-- Cursor (Tauschen wie auf der Aktionsleiste)
 local function DropCursor(harm, form, id, old)
     local b = CursorBinding()
     if not b then
@@ -464,184 +402,6 @@ local function VoidHint(mod, k, id)
     if not action or action == "" then return nil end
     local name = _G["BINDING_NAME_" .. action] or action
     return (AnyHarm(id) and "Ersetzt ins Leere: " or "Ersetzt nach dem Belegen ins Leere: ") .. name
-end
-
-local function DropOnSlot(slot)
-    if IsReserved(slot.mod, slot.k) then return end
-    DropCursor(bar.harm, bar.form, slot.id, Cur()[slot.id])
-end
-
-local function SlotOnEnter(self)
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    local b = Cur()[self.id] or Inherited(self.id)
-    if b and b.kind == "spell" then SetSpellTooltip(b.id)
-    elseif b and b.kind == "item" then GameTooltip:SetItemByID(b.id)
-    elseif b then GameTooltip:SetText(b.name) GameTooltip:AddLine("Makro", 1, 1, 1)
-    else GameTooltip:SetText(self.mod.label .. " + " .. self.k.label) end
-    GameTooltip:AddLine(not bar.harm and "Freund" or bar.form == 0 and "Feind, alle Formen"
-        or ("Feind in " .. select(2, FormInfo(bar.form))), 0.6, 0.6, 0.6)
-    -- ins Leere ersetzt eine Feind-Belegung die normale WoW-Belegung der Kombination (Freund nie)
-    local void = bar.harm and VoidHint(self.mod, self.k, self.id)
-    if void then GameTooltip:AddLine(void, 1, 0.82, 0) end
-    if Inherited(self.id) then GameTooltip:AddLine("Geerbt aus \"Alle\" - hineinziehen belegt nur diese Form", 0.6, 0.6, 0.6) end
-    if IsReserved(self.mod, self.k) then
-        GameTooltip:AddLine("Fest: " .. RESERVED[self.k.key], 1, 0.3, 0.3)
-    else
-        GameTooltip:AddLine("Hineinziehen = belegen, Rechtsklick = leeren", 0.6, 0.6, 0.6)
-    end
-    GameTooltip:Show()
-end
-
-local function CreateSlot(parent, mod, k, x, y)
-    local slot = CreateFrame("Button", nil, parent)
-    slot:SetSize(SLOT, SLOT)
-    slot:SetPoint("TOPLEFT", x, y)
-    slot.mod, slot.k, slot.id = mod, k, SlotId(mod, k)
-    local bg = slot:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(0, 0, 0, 0.8)
-    slot.icon = slot:CreateTexture(nil, "ARTWORK")
-    slot.icon:SetPoint("TOPLEFT", 1, -1); slot.icon:SetPoint("BOTTOMRIGHT", -1, 1)
-    slot.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    slot:SetHighlightTexture(FLAT)
-    slot:GetHighlightTexture():SetVertexColor(1, 1, 1, 0.15)
-    slot:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    slot:RegisterForDrag("LeftButton")
-    slot:SetScript("OnReceiveDrag", DropOnSlot)
-    slot:SetScript("OnClick", function(self, button)
-        if GetCursorInfo() then DropOnSlot(self)
-        elseif button == "RightButton" and not IsReserved(self.mod, self.k) then SetBinding(self, nil) end
-    end)
-    slot:SetScript("OnDragStart", function(self)
-        local b = Cur()[self.id]
-        if not b or IsReserved(self.mod, self.k) then return end
-        if SetBinding(self, nil) then PickupBinding(b) end
-    end)
-    slot:SetScript("OnEnter", SlotOnEnter)
-    slot:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    return slot
-end
-
-local function Label(parent, text, size)
-    local fs = parent:CreateFontString(nil, "OVERLAY")
-    fs:SetFont(FONT, size or 10, "")
-    fs:SetText(text)
-    return fs
-end
-
-local function BuildBar()
-    local w = BAR_W
-    local h = 76 + #KEYS * (SLOT + GAP) + 40
-    bar = CreateFrame("Frame", "SlimFrames_ClickBar", UIParent, "BackdropTemplate")
-    bar:SetSize(w, h)
-    bar:SetFrameStrata("DIALOG")
-    bar:SetBackdrop({ bgFile = FLAT, edgeFile = FLAT, edgeSize = 1 })
-    bar:SetBackdropColor(0.05, 0.05, 0.07, 0.92)
-    bar:SetBackdropBorderColor(0, 0, 0, 1)
-    bar:SetMovable(true); bar:EnableMouse(true); bar:SetClampedToScreen(true)
-    bar:RegisterForDrag("LeftButton")
-    bar:SetScript("OnDragStart", bar.StartMoving)
-    bar:SetScript("OnDragStop", function(self)
-        self:StopMovingOrSizing()
-        local p, _, rp, x, y = self:GetPoint()
-        CDB.pos = { p, rp, x, y }
-    end)
-    local pos = CDB.pos
-    if pos then bar:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4]) else bar:SetPoint("CENTER", 0, 120) end
-    tinsert(UISpecialFrames, "SlimFrames_ClickBar") -- Escape schliesst
-
-    local title = Label(bar, "Klick-Zauber", 12)
-    title:SetPoint("TOPLEFT", 8, -8)
-    local close = CreateFrame("Button", nil, bar, "UIPanelCloseButton")
-    close:SetPoint("TOPRIGHT", 2, 2)
-
-    -- Umschalter Freund/Feind: beide Belegungen gelten gleichzeitig, die Bar zeigt eine davon
-    bar.harm = false
-    bar.tabs = {}
-    for i, def in ipairs({ { harm = false, label = "Freund", color = { 0.4, 1, 0.4 } },
-                           { harm = true,  label = "Feind",  color = { 1, 0.35, 0.35 } } }) do
-        local tab = CreateFrame("Button", nil, bar)
-        tab:SetSize(56, 18)
-        tab:SetPoint("TOPLEFT", 104 + (i - 1) * 60, -6)
-        tab.harm, tab.color = def.harm, def.color
-        tab.bg = tab:CreateTexture(nil, "BACKGROUND")
-        tab.bg:SetAllPoints()
-        tab.text = Label(tab, def.label, 11)
-        tab.text:SetPoint("CENTER")
-        tab:SetScript("OnClick", function(self)
-            bar.harm = self.harm
-            RefreshBar()
-        end)
-        bar.tabs[i] = tab
-    end
-
-    -- Formen: Feind-Belegung je Form; "Alle" gilt in jeder Form ohne eigene Belegung
-    bar.form = 0
-    bar.forms = {}
-    local formLabel = Label(bar, "Form", 11)
-    formLabel:SetPoint("TOPLEFT", 8, -34)
-    for i = 0, 9 do
-        local btn = CreateFrame("Button", nil, bar)
-        btn:SetSize(i == 0 and 36 or 22, 22)
-        btn:SetPoint("TOPLEFT", LABEL_W + (i == 0 and 0 or 40 + (i - 1) * 26), -30)
-        btn.bg = btn:CreateTexture(nil, "BACKGROUND")
-        btn.bg:SetAllPoints()
-        if i == 0 then
-            local inner = btn:CreateTexture(nil, "BORDER")
-            inner:SetPoint("TOPLEFT", 1, -1); inner:SetPoint("BOTTOMRIGHT", -1, 1)
-            inner:SetColorTexture(0.12, 0.12, 0.14, 1)
-            local t = Label(btn, "Alle", 11)
-            t:SetPoint("CENTER")
-        else
-            btn.icon = btn:CreateTexture(nil, "ARTWORK")
-            btn.icon:SetPoint("TOPLEFT", 1, -1); btn.icon:SetPoint("BOTTOMRIGHT", -1, 1)
-            btn.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        end
-        btn:SetScript("OnClick", function()
-            if not bar.harm then return end
-            bar.form = i
-            RefreshBar()
-        end)
-        btn:SetScript("OnEnter", function(self)
-            GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            GameTooltip:SetText(i == 0 and "Alle Formen" or select(2, FormInfo(i)))
-            GameTooltip:AddLine(bar.harm and (i == 0 and "Grundbelegung, gilt in jeder Form ohne eigene Belegung"
-                or "Eigene Feind-Belegung in dieser Form") or "Nur fuer die Feind-Belegung", 0.6, 0.6, 0.6)
-            GameTooltip:Show()
-        end)
-        btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
-        bar.forms[i] = btn
-    end
-
-    -- Raster: Zeilen = Tasten, Spalten = Modifier; als Block mittig
-    bar.slots = {}
-    local x0 = math.floor((w - ROW_W - #MODS * (SLOT + GAP) + GAP) / 2)
-    for c, mod in ipairs(MODS) do
-        local fs = Label(bar, mod.label, 11)
-        fs:SetPoint("BOTTOM", bar, "TOPLEFT", x0 + ROW_W + (c - 1) * (SLOT + GAP) + SLOT / 2, -68)
-    end
-    for r, k in ipairs(KEYS) do
-        local y = -72 - (r - 1) * (SLOT + GAP)
-        local fs = Label(bar, k.label, 11)
-        fs:SetPoint("LEFT", bar, "TOPLEFT", x0, y - SLOT / 2)
-        for c, mod in ipairs(MODS) do
-            bar.slots[#bar.slots + 1] = CreateSlot(bar, mod, k, x0 + ROW_W + (c - 1) * (SLOT + GAP), y)
-        end
-    end
-
-    local hint = Label(bar, "Fest ohne Modifier: Links = Ziel, Rechts = Menue, Seite hinten = Autolaufen", 10)
-    hint:SetPoint("BOTTOMLEFT", 8, 8)
-    hint:SetWidth(w - 16)
-    hint:SetJustifyH("LEFT")
-    hint:SetTextColor(0.6, 0.6, 0.6)
-
-    bar:SetScript("OnShow", RefreshBar)
-    bar:Hide()
-end
-
-local function ToggleClickBar()
-    if not bar then return end
-    bar:SetShown(not bar:IsShown())
 end
 
 ------------------------------------------------------------------------
@@ -708,7 +468,6 @@ ev:SetScript("OnEvent", function(_, event)
         end
     end
     if event == "PLAYER_REGEN_ENABLED" and pending then ApplyBindings() end
-    if bar and bar:IsShown() then RefreshBar() end -- Icons von Makros/Gegenstaenden nachladen
 end)
 
 local function SetupClickCast()
@@ -720,12 +479,10 @@ local function SetupClickCast()
     CDB.forms[0] = CDB.forms[0] or {}
     CDB.harm = nil
     CDB.normal = nil -- alter Schalter "Normale Klicks" (jetzt immer fest)
+    CDB.pos = nil -- Position der alten Einrichtungs-Bar (entfernt)
     numForms = GetNumShapeshiftForms() or 0
-    BuildBar()
     ApplyBindings()
     ev:RegisterEvent("PLAYER_REGEN_ENABLED")
-    ev:RegisterEvent("UPDATE_MACROS")
-    ev:RegisterEvent("GET_ITEM_INFO_RECEIVED")
     ev:RegisterEvent("UPDATE_SHAPESHIFT_FORMS")
 end
 
@@ -746,5 +503,4 @@ ns.ClickPickupBinding = PickupBinding
 ns.ClickVoidHint = VoidHint
 ns.ClickDB = ClickDB
 ns.SetupClickCast = SetupClickCast
-ns.ToggleClickBar = ToggleClickBar
 ns.ToggleClickDebug = ToggleClickDebug

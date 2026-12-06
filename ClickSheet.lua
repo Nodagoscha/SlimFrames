@@ -6,12 +6,16 @@
 --   RefreshActive/RefreshRange): grau = nicht nutzbar, blau = zu wenig Mana, rot = Feind-Feld ausser
 --   Reichweite des Ziels, Abklingzeit inkl. GCD, gelber Rahmen solange aktiv (Autoangriff, Form,
 --   vorgemerkter Zauber), Anzahl bei Gegenstaenden. Makros zaehlen als ihr Zauber/Gegenstand.
---   Belegen wie in der Klick-Bar: hineinziehen oder mit Zauber am Cursor anklicken = belegen (tauscht),
+--   Belegen: hineinziehen oder mit Zauber am Cursor anklicken = belegen (tauscht),
 --   herausziehen = aufnehmen, Rechtsklick = leeren. Feind-Felder schreiben in die aktuelle Form
 --   (Normalgestalt = "Alle"); geerbte Felder aus "Alle" werden in einer Form nicht geleert.
 --   Symbol ueberfahren zeigt den Tooltip, Ziehen am Hintergrund verschiebt.
 --   Sichtbarkeit und Position je Charakter (SlimFramesCharDB: sheet, sheetPos).
+--   Fixiert (SlimFramesCharDB: sheetLocked): nur Icons und goldener Spaltenrahmen, kein Hintergrund,
+--   keine Beschriftung; nicht verschiebbar und klickt durch (kein Belegen, kein Tooltip).
 --   SetupClickSheet() nach SetupClickCast, ToggleClickSheet() (/slim spick),
+--   IsClickSheetShown/SetClickSheetShown, IsClickSheetLocked/SetClickSheetLocked,
+--   GetClickSheetScale/SetClickSheetScale (Icongroesse als Faktor; Optionen, Config.lua),
 --   RefreshClickSheet() ruft ClickCast.lua nach jeder Aenderung (ueber ns, wird spaeter geladen)
 --
 -- Inhalt: Hilfen (Label, FormName) - Felder (SlotOnEnter, Belegen: Target/Drop/Take/Clear, CreateSlot) - Zustand wie Aktionsleiste
@@ -37,7 +41,8 @@ end
 
 -- Standardgroesse der Aktionsleiste. Zeilen ohne Abstand; zwischen den Spalten 2 px fuer den
 -- goldenen Rahmen (1 px) um die ganze Spalte des gehaltenen Modifiers
-local ICON, GAP = 36, 2
+local ICON_BASE, GAP = 36, 2
+local ICON = ICON_BASE -- aktuelle Feldgroesse = ICON_BASE * Faktor (SlimFramesCharDB: sheetScale)
 local ROW_W = 70        -- Breite der Tastennamen
 local BLOCK_GAP = 10    -- Abstand zwischen Freund und Feind
 local TOP = -32         -- erste Zeile unter Titel und Modifier-Namen
@@ -128,12 +133,16 @@ local function StopMove()
     ClickDB().sheetPos = { p, rp, x, y }
 end
 
-local function CreateSlot(mod, k, harm, x, y)
+-- Teil, der im fixierten Zettel verschwindet (Beschriftung, Feld-Hintergrund)
+local function Chrome(region)
+    sheet.chrome[#sheet.chrome + 1] = region
+    return region
+end
+
+local function CreateSlot(mod, k, harm)
     local s = CreateFrame("Frame", nil, sheet)
-    s:SetSize(ICON, ICON)
-    s:SetPoint("TOPLEFT", x, y)
     s.mod, s.k, s.harm, s.id = mod, k, harm, SlotId(mod, k)
-    local bg = s:CreateTexture(nil, "BACKGROUND")
+    local bg = Chrome(s:CreateTexture(nil, "BACKGROUND"))
     bg:SetAllPoints()
     bg:SetColorTexture(0, 0, 0, 0.8)
     s.icon = s:CreateTexture(nil, "ARTWORK")
@@ -157,7 +166,7 @@ local function CreateSlot(mod, k, harm, x, y)
     s.count = Label(over, "", 8)
     s.count:SetPoint("BOTTOMRIGHT", 0, 1)
     if IsReserved(mod, k) then
-        local t = Label(s, SHORT[k.key] or "?", 10)
+        local t = Chrome(Label(s, SHORT[k.key] or "?", 10))
         t:SetPoint("CENTER")
         t:SetTextColor(0.5, 0.5, 0.5)
     end
@@ -361,11 +370,36 @@ local function ColX(block, c)
     return 6 + ROW_W + block * (#MODS * (ICON + GAP) + BLOCK_GAP) + (c - 1) * (ICON + GAP)
 end
 
+-- Groesse und Lage aller Teile nach ICON (beim Aufbau und wenn sich der Faktor aendert)
+local function Layout()
+    sheet:SetSize(ColX(1, #MODS) + ICON + 6, -TOP + #ROWS * ICON + 6)
+    sheet.friendTitle:SetPoint("TOPLEFT", ColX(0, 1), -4)
+    sheet.harmTitle:SetPoint("TOPLEFT", ColX(1, 1), -4)
+    for c, col in ipairs(sheet.cols) do
+        for block = 0, 1 do
+            local x = ColX(block, c)
+            local fs, bg = col.labels[block + 1], col.bg[block + 1]
+            fs:ClearAllPoints()
+            fs:SetPoint("BOTTOM", sheet, "TOPLEFT", x + ICON / 2, TOP - 2)
+            -- Rahmen 1 px ausserhalb der Spalte
+            bg:ClearAllPoints()
+            bg:SetPoint("TOPLEFT", x - 1, TOP + 1)
+            bg:SetSize(ICON + 2, #ROWS * ICON + 2)
+        end
+    end
+    for r, fs in ipairs(sheet.rowLabels) do
+        fs:ClearAllPoints()
+        fs:SetPoint("LEFT", sheet, "TOPLEFT", 6, TOP - (r - 1) * ICON - ICON / 2)
+    end
+    for _, s in ipairs(sheet.slots) do
+        s:SetSize(ICON, ICON)
+        s:ClearAllPoints()
+        s:SetPoint("TOPLEFT", ColX(s.block, s.col), TOP - (s.row - 1) * ICON)
+    end
+end
+
 local function Build()
-    local w = ColX(1, #MODS) + ICON + 6
-    local h = -TOP + #ROWS * ICON + 6
     sheet = CreateFrame("Frame", "SlimFrames_ClickSheet", UIParent, "BackdropTemplate")
-    sheet:SetSize(w, h)
     sheet:SetBackdrop({ bgFile = FLAT, edgeFile = FLAT, edgeSize = 1 })
     sheet:SetBackdropColor(0.05, 0.05, 0.07, 0.85)
     sheet:SetBackdropBorderColor(0, 0, 0, 1)
@@ -373,15 +407,14 @@ local function Build()
     sheet:RegisterForDrag("LeftButton")
     sheet:SetScript("OnDragStart", StartMove)
     sheet:SetScript("OnDragStop", StopMove)
+    sheet.chrome = {}
     local pos = ClickDB().sheetPos
     if pos then sheet:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4]) else sheet:SetPoint("LEFT", 20, 0) end
 
     -- Titel je Block
-    local friendTitle = Label(sheet, "Freund", 10)
-    friendTitle:SetPoint("TOPLEFT", ColX(0, 1), -4)
-    friendTitle:SetTextColor(0.4, 1, 0.4)
-    sheet.harmTitle = Label(sheet, "Feind", 10)
-    sheet.harmTitle:SetPoint("TOPLEFT", ColX(1, 1), -4)
+    sheet.friendTitle = Chrome(Label(sheet, "Freund", 10))
+    sheet.friendTitle:SetTextColor(0.4, 1, 0.4)
+    sheet.harmTitle = Chrome(Label(sheet, "Feind", 10))
     sheet.harmTitle:SetTextColor(1, 0.35, 0.35)
 
     -- Spalten: Kopf + Hintergrund (hervorgehoben, solange der Modifier gehalten wird)
@@ -389,30 +422,31 @@ local function Build()
     for c = 1, #MODS do
         local col = { bg = {}, labels = {} }
         for block = 0, 1 do
-            local x = ColX(block, c)
-            local fs = Label(sheet, MOD_SHORT[c], 8)
-            fs:SetPoint("BOTTOM", sheet, "TOPLEFT", x + ICON / 2, TOP - 2)
-            col.labels[#col.labels + 1] = fs
-            local bg = sheet:CreateTexture(nil, "BORDER")
-            -- Flaeche 1 px groesser als die Spalte: sichtbar bleibt nur der Rand um die Spalte
-            bg:SetPoint("TOPLEFT", x - 1, TOP + 1)
-            bg:SetSize(ICON + 2, #ROWS * ICON + 2)
-            bg:SetColorTexture(1, 0.82, 0, 0.6)
+            col.labels[block + 1] = Chrome(Label(sheet, MOD_SHORT[c], 8))
+            -- goldener Rahmen aus vier 1-px-Kanten (keine Flaeche: leere Felder bleiben leer)
+            local bg = CreateFrame("Frame", nil, sheet)
+            for _, e in ipairs({ { "TOPLEFT", "TOPRIGHT", "h" }, { "BOTTOMLEFT", "BOTTOMRIGHT", "h" },
+                                 { "TOPLEFT", "BOTTOMLEFT", "w" }, { "TOPRIGHT", "BOTTOMRIGHT", "w" } }) do
+                local t = bg:CreateTexture(nil, "OVERLAY")
+                t:SetColorTexture(1, 0.82, 0, 0.9)
+                t:SetPoint(e[1]); t:SetPoint(e[2])
+                if e[3] == "h" then t:SetHeight(1) else t:SetWidth(1) end
+            end
             bg:SetAlpha(0)
-            col.bg[#col.bg + 1] = bg
+            col.bg[block + 1] = bg
         end
         sheet.cols[c] = col
     end
 
     -- Zeilen: Tastenname + Felder fuer Freund und Feind
-    sheet.slots = {}
+    sheet.slots, sheet.rowLabels = {}, {}
     for r, k in ipairs(ROWS) do
-        local y = TOP - (r - 1) * ICON
-        local fs = Label(sheet, k.label, 10)
-        fs:SetPoint("LEFT", sheet, "TOPLEFT", 6, y - ICON / 2)
+        sheet.rowLabels[r] = Chrome(Label(sheet, k.label, 10))
         for block = 0, 1 do
             for c, mod in ipairs(MODS) do
-                sheet.slots[#sheet.slots + 1] = CreateSlot(mod, k, block == 1, ColX(block, c), y)
+                local s = CreateSlot(mod, k, block == 1)
+                s.block, s.col, s.row = block, c, r
+                sheet.slots[#sheet.slots + 1] = s
             end
         end
     end
@@ -457,19 +491,70 @@ end
 ------------------------------------------------------------------------
 -- Toggle/Setup
 ------------------------------------------------------------------------
-local function ToggleClickSheet()
+local function IsClickSheetShown()
+    return sheet ~= nil and sheet:IsShown()
+end
+
+local function SetClickSheetShown(show)
     if not sheet then return end
-    local show = not sheet:IsShown()
     sheet:SetShown(show)
     ClickDB().sheet = show or nil
 end
 
+local function ToggleClickSheet()
+    SetClickSheetShown(not IsClickSheetShown())
+end
+
+local function IsClickSheetLocked()
+    local db = ClickDB()
+    return db ~= nil and db.sheetLocked == true
+end
+
+-- Fixiert: nur Icons + goldener Rahmen, durchklickbar; sonst voller Zettel
+local function ApplyLock()
+    local locked = IsClickSheetLocked()
+    for _, r in ipairs(sheet.chrome) do r:SetShown(not locked) end
+    sheet:SetBackdropColor(0.05, 0.05, 0.07, locked and 0 or 0.85)
+    sheet:SetBackdropBorderColor(0, 0, 0, locked and 0 or 1)
+    sheet:EnableMouse(not locked)
+    for _, s in ipairs(sheet.slots) do s:EnableMouse(not locked) end
+    local owner = GameTooltip:GetOwner()
+    if locked and owner and owner:GetParent() == sheet then GameTooltip:Hide() end
+end
+
+local function SetClickSheetLocked(locked)
+    if not sheet then return end
+    ClickDB().sheetLocked = locked or nil
+    ApplyLock()
+end
+
+-- Faktor fuer die Icongroesse (0.1 .. 2)
+local function GetClickSheetScale()
+    local db = ClickDB()
+    return db and db.sheetScale or 1
+end
+
+local function SetClickSheetScale(f)
+    if not sheet then return end
+    ClickDB().sheetScale = f ~= 1 and f or nil
+    ICON = math.max(1, math.floor(ICON_BASE * f + 0.5))
+    Layout()
+end
+
 local function SetupClickSheet()
     Build()
+    SetClickSheetScale(GetClickSheetScale())
+    ApplyLock()
     if ClickDB().sheet then sheet:Show() end
 end
 
 -- fuer die anderen Dateien
 ns.SetupClickSheet = SetupClickSheet
 ns.ToggleClickSheet = ToggleClickSheet
+ns.IsClickSheetShown = IsClickSheetShown
+ns.SetClickSheetShown = SetClickSheetShown
+ns.IsClickSheetLocked = IsClickSheetLocked
+ns.SetClickSheetLocked = SetClickSheetLocked
+ns.GetClickSheetScale = GetClickSheetScale
+ns.SetClickSheetScale = SetClickSheetScale
 ns.RefreshClickSheet = RefreshClickSheet

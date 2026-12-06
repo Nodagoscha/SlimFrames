@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: SlimFrames
-## Notes: Minimale Unit Frames. Player, Pet, Target, Target-of-Target, Focus, Gruppe. /slim oeffnet die Einstellungen, /slim test zeigt Beispieldaten, /slim click die Klick-Zauber, /slim spick den Spickzettel dazu.
+## Notes: Minimale Unit Frames. Player, Pet, Target, Target-of-Target, Focus, Gruppe. /slim oeffnet die Einstellungen, /slim test zeigt Beispieldaten, /slim spick den Spickzettel der Klick-Zauber.
 ## Author: Stefan
 ## Version: 0.2
 ## SavedVariables: SlimFramesDB

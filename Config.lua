@@ -11,6 +11,7 @@ local LayoutBlockCaps = ns.LayoutBlockCaps -- Party.lua
 local ApplyAll, ApplyMirrorAll = ns.ApplyAll, ns.ApplyMirrorAll -- Layout.lua
 local CenterFrame, MoveRoot, ResetAllPositions, ResetFramePosition = ns.CenterFrame, ns.MoveRoot, ns.ResetAllPositions, ns.ResetFramePosition -- Mover.lua
 local ApplyVisibility, EndModes, NotInCombat, SetTestMode, SetUnlocked, Update = ns.ApplyVisibility, ns.EndModes, ns.NotInCombat, ns.SetTestMode, ns.SetUnlocked, ns.Update -- UnitFrame.lua
+local GetClickSheetScale, IsClickSheetLocked, IsClickSheetShown, SetClickSheetLocked, SetClickSheetScale, SetClickSheetShown = ns.GetClickSheetScale, ns.IsClickSheetLocked, ns.IsClickSheetShown, ns.SetClickSheetLocked, ns.SetClickSheetScale, ns.SetClickSheetShown -- ClickSheet.lua
 
 local panel
 
@@ -41,6 +42,9 @@ local OPTIONS = {
         DB.tot = v
         ApplyVisibility()
     end },
+    -- Spickzettel der Klick-Zauber (je Charakter, ClickSheet.lua)
+    { label = "Spickzettel", get = IsClickSheetShown, set = SetClickSheetShown },
+    { label = "Spickzettel fixieren", get = IsClickSheetLocked, set = SetClickSheetLocked },
 }
 
 local function SetCapStyle(name)
@@ -238,6 +242,8 @@ local function BuildPanel()
     MakeSlider(panel, "Breite", y - 38, 140, 320, 10,
         function() return DB.width end,
         function(v) DB.width = v; ApplyAll() end)
+    MakeSlider(panel, "Spickzettel-Icons", y - 76, 0.1, 2, 0.05, GetClickSheetScale, SetClickSheetScale)
+    y = y - 38 -- Platz fuer den Regler
     MakeMediaPicker(panel, y - 78, {
         label = "Schrift", default = "Standard", list = FontList, font = FontPath, -- jeder Eintrag in seiner Schrift
         get = function() return DB.font end,

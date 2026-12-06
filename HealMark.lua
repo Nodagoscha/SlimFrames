@@ -180,7 +180,7 @@ local function ComputeHeal(spell)
 end
 
 ------------------------------------------------------------------------
--- Tooltip: "HP/Mana" bei den eigenen Heilzaubern (ueberall: Aktionsleiste, Zauberbuch, Klick-Bar,
+-- Tooltip: "HP/Mana" bei den eigenen Heilzaubern (ueberall: Aktionsleiste, Zauberbuch,
 -- Spickzettel), ueber Blizzards Tooltip-Hook
 ------------------------------------------------------------------------
 local function ManaCost(id)
