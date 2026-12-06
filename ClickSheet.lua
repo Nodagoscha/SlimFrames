@@ -12,7 +12,8 @@
 --   Symbol ueberfahren zeigt den Tooltip, Ziehen am Hintergrund verschiebt.
 --   Sichtbarkeit und Position je Charakter (SlimFramesCharDB: sheet, sheetPos).
 --   Fixiert (SlimFramesCharDB: sheetLocked): nur Icons und goldener Spaltenrahmen, kein Hintergrund,
---   keine Beschriftung; nicht verschiebbar und klickt durch (kein Belegen, kein Tooltip).
+--   keine Beschriftung, nicht verschiebbar (der Hintergrund klickt durch). Wie Bartender fixiert:
+--   herausziehen nur mit Shift, hineinziehen geht immer, Rechtsklick leert nicht; Tooltip bleibt.
 --   SetupClickSheet() nach SetupClickCast, ToggleClickSheet() (/slim spick),
 --   IsClickSheetShown/SetClickSheetShown, IsClickSheetLocked/SetClickSheetLocked,
 --   GetClickSheetScale/SetClickSheetScale (Icongroesse als Faktor; Optionen, Config.lua),
@@ -73,6 +74,12 @@ end
 ------------------------------------------------------------------------
 -- Felder
 ------------------------------------------------------------------------
+-- Fixiert? (auch fuer die Felder; Optionen weiter unten)
+local function Locked()
+    local db = ClickDB()
+    return db ~= nil and db.sheetLocked == true
+end
+
 local function SlotOnEnter(self)
     local b = self.b
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -91,7 +98,11 @@ local function SlotOnEnter(self)
         GameTooltip:AddLine("leeren in Normalgestalt", 0.6, 0.6, 0.6)
     end
     if not IsReserved(self.mod, self.k) then
-        GameTooltip:AddLine("Hineinziehen = belegen, Rechtsklick = leeren", 0.6, 0.6, 0.6)
+        if Locked() then
+            GameTooltip:AddLine("Fixiert: hineinziehen = belegen, Shift + herausziehen = aufnehmen", 0.6, 0.6, 0.6)
+        else
+            GameTooltip:AddLine("Hineinziehen = belegen, Rechtsklick = leeren", 0.6, 0.6, 0.6)
+        end
     end
     GameTooltip:Show()
 end
@@ -113,8 +124,10 @@ local function Drop(s)
 end
 
 -- Herausziehen: eigene Belegung aufnehmen und leeren; geerbte nur aufnehmen (Kopie)
+-- Fixiert nur mit Shift (wie Bartender)
 local function Take(s)
     if IsReserved(s.mod, s.k) or not s.b then return end
+    if Locked() and not IsShiftKeyDown() then return end
     local b = s.b
     if s.inherited then PickupBinding(b) return end
     local harm, form, id = Target(s)
@@ -122,7 +135,7 @@ local function Take(s)
 end
 
 local function Clear(s)
-    if IsReserved(s.mod, s.k) or not Own(s) then return end
+    if Locked() or IsReserved(s.mod, s.k) or not Own(s) then return end
     SetClickBinding(Target(s)) -- ohne Bindung = leeren
 end
 
@@ -505,21 +518,15 @@ local function ToggleClickSheet()
     SetClickSheetShown(not IsClickSheetShown())
 end
 
-local function IsClickSheetLocked()
-    local db = ClickDB()
-    return db ~= nil and db.sheetLocked == true
-end
+local IsClickSheetLocked = Locked
 
--- Fixiert: nur Icons + goldener Rahmen, durchklickbar; sonst voller Zettel
+-- Fixiert: nur Icons + goldener Rahmen, Hintergrund klickt durch; sonst voller Zettel
 local function ApplyLock()
-    local locked = IsClickSheetLocked()
+    local locked = Locked()
     for _, r in ipairs(sheet.chrome) do r:SetShown(not locked) end
     sheet:SetBackdropColor(0.05, 0.05, 0.07, locked and 0 or 0.85)
     sheet:SetBackdropBorderColor(0, 0, 0, locked and 0 or 1)
-    sheet:EnableMouse(not locked)
-    for _, s in ipairs(sheet.slots) do s:EnableMouse(not locked) end
-    local owner = GameTooltip:GetOwner()
-    if locked and owner and owner:GetParent() == sheet then GameTooltip:Hide() end
+    sheet:EnableMouse(not locked) -- Felder bleiben bedienbar (Tooltip, Belegen)
 end
 
 local function SetClickSheetLocked(locked)
