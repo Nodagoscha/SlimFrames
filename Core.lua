@@ -3,7 +3,7 @@
 --
 -- Core: gemeinsame Grundlagen fuer alle Dateien.
 --   Konstanten (FLAT, FONT, HP_H, PP_H), DB + defaults, Laufzeit-Zustand ns.state (S),
---   frames[key], TEST (Beispieldaten), ORDER/LAYOUT/FrameWidth, CAST_EVENTS,
+--   frames[key], PlayerClass, TEST (Beispieldaten), ORDER/LAYOUT/FrameWidth, CAST_EVENTS,
 --   Farben (BarColor, HealthColor, PowerColor, PowerTokenColor),
 --   Ein-/Ausblenden: UpdatePlayerVisibility (Fade von Player/Pet), WatchVisibility, ForceShow.
 
@@ -25,6 +25,11 @@ local S = { unlocked = false, testMode = false, pendingApply = false, blockCapsP
 ns.state = S
 
 local frames = {} -- unit -> Frame (CreateUnitFrame)
+
+-- Klassen-Token des eigenen Charakters ("DRUID", "HUNTER", ...)
+local function PlayerClass()
+    return (select(2, UnitClass("player")))
+end
 
 -- Beispieldaten fuer den Testmodus (eigene Zahlen, daher keine secret values)
 local TEST = {
@@ -252,10 +257,10 @@ local function ForceShow(f)
 end
 
 -- fuer die anderen Dateien
-ns.ADDON = ADDON
 ns.DB = DB
 ns.defaults = defaults
 ns.frames = frames
+ns.PlayerClass = PlayerClass
 ns.ORDER = ORDER
 ns.TEST = TEST
 ns.FLAT = FLAT

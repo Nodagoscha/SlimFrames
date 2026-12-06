@@ -17,11 +17,12 @@
 --
 -- Inhalt (Abschnitte mit "----" markiert):
 --   Tabellen    CLICK_FRAMES, MODS (Spalten), KEYS (Zeilen), Datei-Locals (CDB, header, bar, void ...)
---   Daten       SlotId, RESERVED/IsReserved, Cursor <-> Bindung (CursorBinding, PickupBinding)
+--   Daten       SlotId, RESERVED/IsReserved, SpellSubtext/SetSpellTooltip, Cursor <-> Bindung (CursorBinding, PickupBinding)
 --   Secure      EnterSnippet/WrapFrames (Hover-Bindung Bild auf/ab), Attributnamen (Suffix, AttrNames),
 --               SetSlot, Feind je Form (Token, HarmSet, FormOverrides, AnyHarm, AttackMacro, HarmSlot), ApplySet
 --   Ins Leere   VoidAction (Makrotext, nur Feind), ApplyVoid; danach ApplyBindings (alles anwenden, Kampf -> pending)
---   Bar         Cur/Inherited (gezeigte Belegung), Refresh*, SetBinding, Slots (Drop, Tooltip), BuildBar
+--   Bar         Cur/Inherited (gezeigte Belegung), Refresh*, SetClickBinding/DropCursor/VoidHint (auch
+--               Spickzettel), SetBinding, Slots (Drop, Tooltip), BuildBar
 --   Diagnose    /slim clickdebug: PreClick-Hook und Ereignisse im Chat
 --   Start       Ereignisse (Formen, Kampfende), SetupClickCast (DB anlegen/umziehen)
 --
@@ -82,6 +83,26 @@ end
 local function SpellName(id)
     if C_Spell and C_Spell.GetSpellName then return C_Spell.GetSpellName(id) end
     return GetSpellInfo and (GetSpellInfo(id))
+end
+
+-- Rang ("Rang 3") oder nil
+local function SpellSubtext(id)
+    local sub = C_Spell and C_Spell.GetSpellSubtext and C_Spell.GetSpellSubtext(id)
+        or GetSpellSubtext and GetSpellSubtext(id)
+    return type(sub) == "string" and sub ~= "" and sub or nil
+end
+
+-- Zauber-Tooltip mit Rang oben rechts (SetSpellByID zeigt ihn nicht, nur das Zauberbuch)
+local function SetSpellTooltip(id)
+    GameTooltip:SetSpellByID(id)
+    local sub = SpellSubtext(id)
+    local right = _G.GameTooltipTextRight1
+    if sub and right then
+        right:SetText(sub)
+        right:SetTextColor(0.5, 0.5, 0.5)
+        right:Show()
+        GameTooltip:Show() -- Breite neu berechnen
+    end
 end
 
 local function BindingIcon(b)
@@ -188,9 +209,8 @@ local function Token(b)
     if b.kind == "item" then return "item:" .. b.id end
     local name = SpellName(b.id) or b.name
     if not name then return nil end
-    local sub = C_Spell and C_Spell.GetSpellSubtext and C_Spell.GetSpellSubtext(b.id)
-        or GetSpellSubtext and GetSpellSubtext(b.id)
-    if sub and sub ~= "" then name = name .. "(" .. sub .. ")" end -- genau dieser Rang
+    local sub = SpellSubtext(b.id)
+    if sub then name = name .. "(" .. sub .. ")" end -- genau dieser Rang
     return name
 end
 
@@ -407,9 +427,11 @@ local function RefreshBar()
     end
 end
 
-local function SetBinding(slot, b)
+-- Belegung eines Felds setzen/leeren (b = nil); harm: Feind in form (0 = alle Formen).
+-- Gemeinsam fuer Bar und Spickzettel; im Kampf gesperrt
+local function SetClickBinding(harm, form, id, b)
     if not NotInCombat() then return false end
-    Cur()[slot.id] = b
+    if harm then HarmSet(form)[id] = b else CDB.bind[id] = b end
     ApplyBindings()
     RefreshBar()
     ns.RefreshClickSheet() -- ClickSheet.lua (spaeter geladen)
@@ -417,38 +439,50 @@ local function SetBinding(slot, b)
     return true
 end
 
-local function DropOnSlot(slot)
-    if IsReserved(slot.mod, slot.k) then return end
+local function SetBinding(slot, b)
+    return SetClickBinding(bar.harm, bar.form, slot.id, b)
+end
+
+-- Was am Cursor haengt auf ein Feld legen; die alte eigene Belegung (old) kommt auf den
+-- Cursor (Tauschen wie auf der Aktionsleiste). Gemeinsam fuer Bar und Spickzettel
+local function DropCursor(harm, form, id, old)
     local b = CursorBinding()
     if not b then
         if GetCursorInfo() then print("|cffffd200SlimFrames:|r Nur Zauber, Gegenstaende und Makros.") end
         return
     end
-    local old = Cur()[slot.id]
-    if SetBinding(slot, b) then
+    if SetClickBinding(harm, form, id, b) then
         ClearCursor()
-        if old then PickupBinding(old) end -- Tauschen wie auf der Aktionsleiste
+        if old then PickupBinding(old) end
     end
+end
+
+-- Tooltip-Zeile: welche normale WoW-Belegung eine Feind-Belegung ins Leere ersetzt (nil = keine)
+local function VoidHint(mod, k, id)
+    if not k.void or IsReserved(mod, k) then return nil end
+    local action = GetBindingAction(mod.key .. k.void)
+    if not action or action == "" then return nil end
+    local name = _G["BINDING_NAME_" .. action] or action
+    return (AnyHarm(id) and "Ersetzt ins Leere: " or "Ersetzt nach dem Belegen ins Leere: ") .. name
+end
+
+local function DropOnSlot(slot)
+    if IsReserved(slot.mod, slot.k) then return end
+    DropCursor(bar.harm, bar.form, slot.id, Cur()[slot.id])
 end
 
 local function SlotOnEnter(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     local b = Cur()[self.id] or Inherited(self.id)
-    if b and b.kind == "spell" then GameTooltip:SetSpellByID(b.id)
+    if b and b.kind == "spell" then SetSpellTooltip(b.id)
     elseif b and b.kind == "item" then GameTooltip:SetItemByID(b.id)
     elseif b then GameTooltip:SetText(b.name) GameTooltip:AddLine("Makro", 1, 1, 1)
     else GameTooltip:SetText(self.mod.label .. " + " .. self.k.label) end
     GameTooltip:AddLine(not bar.harm and "Freund" or bar.form == 0 and "Feind, alle Formen"
         or ("Feind in " .. select(2, FormInfo(bar.form))), 0.6, 0.6, 0.6)
     -- ins Leere ersetzt eine Feind-Belegung die normale WoW-Belegung der Kombination (Freund nie)
-    if bar.harm and self.k.void and not IsReserved(self.mod, self.k) then
-        local action = GetBindingAction(self.mod.key .. self.k.void)
-        if action and action ~= "" then
-            local name = _G["BINDING_NAME_" .. action] or action
-            local used = AnyHarm(self.id) -- belegt wird nur genau diese Kombination
-            GameTooltip:AddLine((used and "Ersetzt ins Leere: " or "Ersetzt nach dem Belegen ins Leere: ") .. name, 1, 0.82, 0)
-        end
-    end
+    local void = bar.harm and VoidHint(self.mod, self.k, self.id)
+    if void then GameTooltip:AddLine(void, 1, 0.82, 0) end
     if Inherited(self.id) then GameTooltip:AddLine("Geerbt aus \"Alle\" - hineinziehen belegt nur diese Form", 0.6, 0.6, 0.6) end
     if IsReserved(self.mod, self.k) then
         GameTooltip:AddLine("Fest: " .. RESERVED[self.k.key], 1, 0.3, 0.3)
@@ -705,6 +739,11 @@ ns.ClickIsReserved = IsReserved
 ns.ClickReserved = RESERVED
 ns.ClickBindingIcon = BindingIcon
 ns.ClickSpellName = SpellName
+ns.ClickSetSpellTooltip = SetSpellTooltip
+ns.SetClickBinding = SetClickBinding
+ns.ClickDropCursor = DropCursor
+ns.ClickPickupBinding = PickupBinding
+ns.ClickVoidHint = VoidHint
 ns.ClickDB = ClickDB
 ns.SetupClickCast = SetupClickCast
 ns.ToggleClickBar = ToggleClickBar

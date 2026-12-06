@@ -7,6 +7,8 @@
 --     f.dotColor/f.dotMax/f.dotH, f.dotInline (im Frame ueber der Health), f.dotNoIcon,
 --     f.dotStatic (Aura ohne Laufzeit: voller Balken), f.dotMirrored (beim Anlegen festgelegt)
 --   CreateNativeDots, LayoutNativeDots, RefreshNativeDots; Testmodus: CreateTestDots, PlaceTestDots
+--   Gemeinsam fuer alle AuraContainer: NewAuraContainer, NewHolderContainer (ein Element im Halter,
+--   PartyBuffs.lua/Hots.lua), PokeContainer, DurationOptions
 
 local ADDON, ns = ...
 local FrameWidth = ns.FrameWidth -- Core.lua
@@ -27,9 +29,66 @@ local DOT_EXCLUDE = {
 local DOT_GROUP = "slimMyDots"
 local DOT_COLOR = { 0.55, 0.85, 0.3 } -- My-DoTs gruen
 
-local function DotBarOptions()
+-- Ablaufender Balken (Restdauer) fuer button:SetDurationBar; auch Hots.lua
+local function DurationOptions()
     local i, d = Enum.StatusBarInterpolation, Enum.StatusBarTimerDirection
     return { interpolation = i and i.Immediate, direction = d and d.RemainingTime }
+end
+
+------------------------------------------------------------------------
+-- Gemeinsamer Aufbau aller AuraContainer (hier, PartyBuffs.lua, Hots.lua)
+------------------------------------------------------------------------
+-- Blizzard_AuraContainer laden (Voraussetzung fuer CreateFrame("AuraContainer"))
+local function EnsureAuraContainer()
+    local addon = "Blizzard_AuraContainer"
+    local isLoaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
+    local load = C_AddOns and C_AddOns.LoadAddOn or LoadAddOn
+    if isLoaded and not isLoaded(addon) and load then pcall(load, addon) end
+end
+
+-- Container mit einer Aura-Gruppe. o: parent, unit, group, filter, max, candidates,
+-- init(button) (Blizzard ruft es fuer jeden neuen Button), place(c) (Lage), layout(c) (Groesse, Fluss).
+-- nil, wenn der Client ihn nicht kennt oder das Einrichten scheitert
+local function NewAuraContainer(o)
+    EnsureAuraContainer()
+    local ok, c = pcall(CreateFrame, "AuraContainer", nil, o.parent, "CustomAuraContainerTemplate")
+    if not ok or not c then return nil end
+    local okSetup = pcall(function()
+        o.place(c)
+        c:SetUnit(o.unit)
+        if c.SetEditModePreviewEnabled then c:SetEditModePreviewEnabled(false) end
+        c:SetEnabled(true)
+        c:AddAuraGroup(o.group, o.filter, {
+            maxFrameCount = o.max,
+            candidateFilters = o.candidates,
+            initializeFrame = function(button) pcall(o.init, button) end,
+        })
+        o.layout(c)
+        c:Show()
+    end)
+    if not okSetup then c:Hide() return nil end
+    return c
+end
+
+-- Ein einzelnes Element (w x h), das seinen Halter fuellt (MdW-Symbol, HoT-Strich)
+local function NewHolderContainer(holder, unit, group, filter, candidates, w, h, init)
+    return NewAuraContainer({
+        parent = holder, unit = unit, group = group, filter = filter, max = 1,
+        candidates = candidates, init = init,
+        place = function(c) c:SetAllPoints(holder) end,
+        layout = function(c)
+            c:SetAuraGroupLayout(group, { elementWidth = w, elementHeight = h, elementSpacing = 0, lineSpacing = 0 })
+            c:SetFlowLayoutAnchorPoint("TOPLEFT")
+            local fd = AnchorUtil and AnchorUtil.FlowDirection
+            c:SetFlowLayoutGrowthDirection(fd and fd.Right or 1, fd and fd.Down or 1)
+            c:SetFlowLayoutMaximumLineSize(w)
+        end,
+    })
+end
+
+-- Blizzard soll den Container neu befuellen (Aura an/aus, Zielwechsel)
+local function PokeContainer(c)
+    if c.UpdateAllAuras then pcall(c.UpdateAllAuras, c) end
 end
 
 -- Platz fuer Icon + Abstand vor dem Balken
@@ -75,7 +134,7 @@ local function StyleDotButtonRaw(button, f, col)
     bar:Show()
     -- erst alles selbst einstellen, dann an Blizzard uebergeben
     button:SetIcon(icon)
-    if not f.dotStatic then button:SetDurationBar(bar, DotBarOptions()) end
+    if not f.dotStatic then button:SetDurationBar(bar, DurationOptions()) end
     if button.SetMouseClickEnabled then button:SetMouseClickEnabled(false) end
 end
 
@@ -97,43 +156,25 @@ local function LayoutNativeDots(f)
     for _, c in ipairs(f.dotContainers or {}) do LayoutContainer(f, c) end
 end
 
--- Ein AuraContainer; nil, wenn der Client ihn nicht kennt oder das Einrichten scheitert
+-- Ein Container der Aura-Balken; nil, wenn der Client ihn nicht kennt oder das Einrichten scheitert
 local function CreateContainer(f, filter, candidates, max, col)
-    local ok, c = pcall(CreateFrame, "AuraContainer", nil, f, "CustomAuraContainerTemplate")
-    if not ok or not c then return nil end
-    local okSetup = pcall(function()
-        if f.dotInline then
-            c:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1) -- im Frame, direkt ueber der Health
-        else
-            -- ueber dem Frame, Icon aussen
-            c:SetPoint("BOTTOMLEFT", f, "TOPLEFT", f.dotMirrored and CAP_INSET or CAP_INSET - DotIconW(f), DOT_GAP)
-        end
-        c:SetUnit(f.unit)
-        if c.SetEditModePreviewEnabled then c:SetEditModePreviewEnabled(false) end
-        c:SetEnabled(true)
-        c:AddAuraGroup(DOT_GROUP, filter, {
-            maxFrameCount = max,
-            candidateFilters = candidates,
-            initializeFrame = function(button) pcall(StyleDotButtonRaw, button, f, col) end,
-        })
-        LayoutContainer(f, c)
-        c:Show()
-    end)
-    if not okSetup then c:Hide() return nil end
-    return c
-end
-
--- Blizzard_AuraContainer laden (Voraussetzung fuer CreateFrame("AuraContainer"))
-local function EnsureAuraContainer()
-    local addon = "Blizzard_AuraContainer"
-    local isLoaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
-    local load = C_AddOns and C_AddOns.LoadAddOn or LoadAddOn
-    if isLoaded and not isLoaded(addon) and load then pcall(load, addon) end
+    return NewAuraContainer({
+        parent = f, unit = f.unit, group = DOT_GROUP, filter = filter, max = max, candidates = candidates,
+        init = function(button) StyleDotButtonRaw(button, f, col) end,
+        place = function(c)
+            if f.dotInline then
+                c:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1) -- im Frame, direkt ueber der Health
+            else
+                -- ueber dem Frame, Icon aussen
+                c:SetPoint("BOTTOMLEFT", f, "TOPLEFT", f.dotMirrored and CAP_INSET or CAP_INSET - DotIconW(f), DOT_GAP)
+            end
+        end,
+        layout = function(c) LayoutContainer(f, c) end,
+    })
 end
 
 -- Container anlegen (je Gruppe einer, alle an derselben Stelle uebereinander)
 local function CreateNativeDots(f)
-    EnsureAuraContainer()
     local filter = f.dotFilter or "HARMFUL|PLAYER"
     local groups = f.dotGroups or {
         { f.dotCandidates or { excludeSpellIDs = DOT_EXCLUDE }, f.dotColor or DOT_COLOR },
@@ -159,7 +200,7 @@ local function RefreshNativeDots(f)
     end
     for _, c in ipairs(f.dotContainers) do
         c:SetAlpha(a)
-        if c.UpdateAllAuras then pcall(c.UpdateAllAuras, c) end
+        PokeContainer(c)
     end
 end
 
@@ -210,7 +251,9 @@ local function PlaceTestDots(f, m)
 end
 
 -- fuer die anderen Dateien
-ns.EnsureAuraContainer = EnsureAuraContainer
+ns.DurationOptions = DurationOptions
+ns.NewHolderContainer = NewHolderContainer
+ns.PokeContainer = PokeContainer
 ns.CreateNativeDots = CreateNativeDots
 ns.LayoutNativeDots = LayoutNativeDots
 ns.RefreshNativeDots = RefreshNativeDots

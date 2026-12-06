@@ -6,7 +6,7 @@
 --   bei HELPFUL auf mir selbst (unterstuetzbare Einheit).
 
 local ADDON, ns = ...
-local MANA_COLOR, PP_H, TEST = ns.MANA_COLOR, ns.PP_H, ns.TEST -- Core.lua
+local MANA_COLOR, PlayerClass, PP_H, TEST = ns.MANA_COLOR, ns.PlayerClass, ns.PP_H, ns.TEST -- Core.lua
 local AddTopBarBg = ns.AddTopBarBg -- Media.lua
 local CreateAuraBars = ns.CreateAuraBars -- Layout.lua
 
@@ -46,7 +46,7 @@ local CLASS_BARS = {
 }
 
 local function PlayerClassBar()
-    return CLASS_BARS[select(2, UnitClass("player"))]
+    return CLASS_BARS[PlayerClass()]
 end
 
 local function HasClassBar()

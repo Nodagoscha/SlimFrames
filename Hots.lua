@@ -9,8 +9,8 @@
 
 local ADDON, ns = ...
 local S = ns.state
-local FLAT, FrameWidth = ns.FLAT, ns.FrameWidth -- Core.lua
-local EnsureAuraContainer = ns.EnsureAuraContainer -- Dots.lua
+local FLAT, FrameWidth, PlayerClass = ns.FLAT, ns.FrameWidth, ns.PlayerClass -- Core.lua
+local DurationOptions, NewHolderContainer, PokeContainer = ns.DurationOptions, ns.NewHolderContainer, ns.PokeContainer -- Dots.lua
 
 local LINE_H = 3 -- Dicke eines Strichs
 local HOTS = {
@@ -36,10 +36,6 @@ local TEST_HOTS = {
     party3 = { regrowth = 0.7 },
 }
 
-local function IsDruid()
-    return select(2, UnitClass("player")) == "DRUID"
-end
-
 -- Waagrechter Strich: dunkler Grund (abgelaufener Teil), farbige Fuellung von links
 local function CreateLine(parent, col)
     local bar = CreateFrame("StatusBar", nil, parent)
@@ -52,11 +48,6 @@ local function CreateLine(parent, col)
     bg:SetAllPoints(bar)
     bg:SetColorTexture(col[1] * 0.25, col[2] * 0.25, col[3] * 0.25, 0.9)
     return bar
-end
-
-local function DurationOptions()
-    local i, d = Enum.StatusBarInterpolation, Enum.StatusBarTimerDirection
-    return { interpolation = i and i.Immediate, direction = d and d.RemainingTime }
 end
 
 -- Wird von Blizzard fuer den Aura-Button aufgerufen: unsichtbares Icon + ablaufender Strich
@@ -76,37 +67,10 @@ local function StyleButton(button, w, col)
     if button.SetMouseClickEnabled then button:SetMouseClickEnabled(false) end
 end
 
--- AuraContainer fuer einen HoT (nur meine: HELPFUL|PLAYER); nil, wenn der Client ihn nicht kennt
-local function CreateContainer(f, holder, def, w)
-    local ok, c = pcall(CreateFrame, "AuraContainer", nil, holder, "CustomAuraContainerTemplate")
-    if not ok or not c then return nil end
-    local group = "slimHot_" .. def.key
-    local okSetup = pcall(function()
-        c:SetAllPoints(holder)
-        c:SetUnit(f.unit)
-        if c.SetEditModePreviewEnabled then c:SetEditModePreviewEnabled(false) end
-        c:SetEnabled(true)
-        c:AddAuraGroup(group, "HELPFUL|PLAYER", {
-            maxFrameCount = 1,
-            candidateFilters = { includeSpellIDs = def.spells },
-            initializeFrame = function(button) pcall(StyleButton, button, w, def.color) end,
-        })
-        c:SetAuraGroupLayout(group, { elementWidth = w, elementHeight = LINE_H, elementSpacing = 0, lineSpacing = 0 })
-        c:SetFlowLayoutAnchorPoint("TOPLEFT")
-        local fd = AnchorUtil and AnchorUtil.FlowDirection
-        c:SetFlowLayoutGrowthDirection(fd and fd.Right or 1, fd and fd.Down or 1)
-        c:SetFlowLayoutMaximumLineSize(w)
-        c:Show()
-    end)
-    if not okSetup then c:Hide() return nil end
-    return c
-end
-
 -- Nur Druiden, nur Player und Gruppe. Ebene unter den Klammern: Krone/PvP-Wappen auf der
 -- Oberkante liegen ueber den Strichen.
 local function CreateHots(f)
-    if not IsDruid() or not (f.key == "player" or f.key:find("^party")) then return end
-    EnsureAuraContainer()
+    if PlayerClass() ~= "DRUID" or not (f.key == "player" or f.key:find("^party")) then return end
     local w = FrameWidth(f.key) - 2 -- so breit wie Health/Mana (1-px-Rand je Seite)
     local root = CreateFrame("Frame", nil, f)
     root:SetAllPoints(f)
@@ -118,7 +82,9 @@ local function CreateHots(f)
         holder:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", -1, def.y)
         holder.test = CreateLine(holder, def.color)
         holder.test:Hide()
-        holder.aura = CreateContainer(f, holder, def, w)
+        -- nur meine HoTs (HELPFUL|PLAYER); nil, wenn der Client keinen Container kennt
+        holder.aura = NewHolderContainer(holder, f.unit, "slimHot_" .. def.key, "HELPFUL|PLAYER",
+            { includeSpellIDs = def.spells }, w, LINE_H, function(button) StyleButton(button, w, def.color) end)
         root[def.key] = holder
     end
     f.hots = root
@@ -141,7 +107,7 @@ local function RefreshHots(f)
             h.test:Hide()
             if h.aura then
                 h.aura:Show()
-                if h.aura.UpdateAllAuras then pcall(h.aura.UpdateAllAuras, h.aura) end
+                PokeContainer(h.aura)
             end
         end
     end

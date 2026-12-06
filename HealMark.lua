@@ -21,7 +21,7 @@
 --   HookTooltips) - Marker je Frame (Anchor, Create, UpdateFrame) - Refresh/Ereignisse - Setup
 
 local ADDON, ns = ...
-local FLAT, frames = ns.FLAT, ns.frames -- Core.lua
+local FLAT, frames, PlayerClass = ns.FLAT, ns.frames, ns.PlayerClass -- Core.lua
 local ClickDB = ns.ClickDB -- ClickCast.lua
 
 local TICK_W, TICK_LEN = 2, 7 -- Lineal-Strich: Breite, Laenge von der Kante nach innen (Rand + Schneide)
@@ -84,7 +84,7 @@ local REJUV = {
 
 -- Eigene Heilzauber. kind: "direct" (min-max), "hybrid" (min-max + HoT), "hot" (nur HoT);
 -- coef: Anteil der Bonusheilung (nil = Zauberzeit/3,5)
-local REGROWTH_SPELL = { key = "regrowth", ranks = REGROWTH, kind = "hybrid", coef = 0.286 + 0.7 }
+local REGROWTH_SPELL = { key = "regrowth", ranks = REGROWTH, kind = "hybrid", coef = 0.286 + 0.7, hotCoef = 0.7 }
 local HT_SPELL = { key = "ht", ranks = HT, kind = "direct" }
 local HEALS = { REGROWTH_SPELL, HT_SPELL, { key = "rejuv", ranks = REJUV, kind = "hot", coef = 0.8 } }
 local BY_ID = {} -- Zauber-ID -> Eintrag aus HEALS (Tooltip)
@@ -109,7 +109,7 @@ local function Desc(id)
 end
 
 -- direct: "Heilt ... um 572 bis 694 Punkt(e)." -> 633; hybrid: "... um 93 bis 107 ... und
--- weitere 98 ... im Verlauf von 21 Sek." -> 100 + 98; hot: "... im Verlauf von 12 Sek. um 32
+-- weitere 98 ... im Verlauf von 21 Sek." -> 100 + 98 (groesste Zahl nach min/max); hot: "... im Verlauf von 12 Sek. um 32
 -- Punkt(e)." -> 32 (groesste Zahl, die Dauer ist kleiner). nil = nicht lesbar
 local function ParseDesc(id, kind)
     local text = Desc(id)
@@ -125,16 +125,20 @@ local function ParseDesc(id, kind)
     local a, b = n[1], n[2]
     if not (a and b and a > 0 and b >= a) then return nil end
     if kind == "direct" then return (a + b) / 2 end
-    if not (n[3] and n[3] > 0) then return nil end
-    return (a + b) / 2 + n[3]
+    -- HoT = groesste Zahl nach min/max; die Dauer (21 Sek.) ist kleiner, egal ob sie
+    -- im Text vor oder nach dem HoT-Wert steht
+    local hot
+    for i = 3, #n do if not hot or n[i] > hot then hot = n[i] end end
+    if not (hot and hot > 21) then return nil end
+    return (a + b) / 2 + hot, hot
 end
 
 local function BaseHeal(spell, id)
-    local ok, v = pcall(ParseDesc, id, spell.kind)
-    if ok and v then return v end
+    local ok, v, hot = pcall(ParseDesc, id, spell.kind)
+    if ok and v then return v, hot end
     local r = spell.ranks[id]
     if not (r.min or r.hot) then return nil end
-    return (r.min and (r.min + r.max) / 2 or 0) + (r.hot or 0)
+    return (r.min and (r.min + r.max) / 2 or 0) + (r.hot or 0), r.min and r.hot
 end
 
 -- Anteil der Bonusheilung; Raenge unter Stufe 20 mit Abzug
@@ -160,11 +164,14 @@ local function BoundSpell(spell)
     return best
 end
 
--- Durchschnittliche Heilung eines Rangs inkl. Bonusheilung (nil = unbekannt)
+-- Durchschnittliche Heilung eines Rangs inkl. Bonusheilung (nil = unbekannt);
+-- zweiter Wert: davon HoT-Anteil (nur bei hybrid, sonst nil)
 local function HealFor(spell, id)
-    local base = BaseHeal(spell, id)
+    local base, hot = BaseHeal(spell, id)
     if not base then return nil end
-    return base + BonusHealing() * Coef(spell, spell.ranks[id])
+    local bonus, c = BonusHealing(), Coef(spell, spell.ranks[id])
+    if hot and spell.hotCoef then hot = hot + bonus * c * spell.hotCoef / spell.coef end
+    return base + bonus * c, hot
 end
 
 local function ComputeHeal(spell)
@@ -187,10 +194,12 @@ end
 local function HealLine(id)
     local spell = BY_ID[id]
     if not spell then return nil end
-    local h, m = HealFor(spell, id), ManaCost(id)
+    local h, hot = HealFor(spell, id)
+    local m = ManaCost(id)
     if not (h and m) then return nil end
     local ratio = ("%.2f"):format(h / m):gsub("%.", ",")
-    return ("HP/Mana: %s  (%d HP / %d Mana)"):format(ratio, h + 0.5, m)
+    local hp = hot and ("%d HP, davon HoT %d"):format(h + 0.5, hot + 0.5) or ("%d HP"):format(h + 0.5)
+    return ("HP/Mana: %s  (%s / %d Mana)"):format(ratio, hp, m)
 end
 
 local function AddHealLine(tt, id)
@@ -313,7 +322,9 @@ end)
 ------------------------------------------------------------------------
 -- Setup
 ------------------------------------------------------------------------
+-- Nur Druiden: andere Klassen haben die Zauber nicht (RefreshHealMark laeuft dann ins Leere)
 local function SetupHealMark()
+    if PlayerClass() ~= "DRUID" then return end
     for _, key in ipairs(MARK_FRAMES) do
         if frames[key] then Create(frames[key]) end
     end

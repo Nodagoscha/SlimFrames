@@ -8,8 +8,8 @@
 
 local ADDON, ns = ...
 local S = ns.state
-local TEST = ns.TEST -- Core.lua
-local EnsureAuraContainer = ns.EnsureAuraContainer -- Dots.lua
+local PlayerClass, TEST = ns.PlayerClass, ns.TEST -- Core.lua
+local NewHolderContainer, PokeContainer = ns.NewHolderContainer, ns.PokeContainer -- Dots.lua
 
 local MOTW = {
     -- Mal der Wildnis, Raenge 1-9 (Rang 1 = aktuelle ID)
@@ -20,10 +20,6 @@ local MOTW = {
 }
 local MOTW_ICON = "Interface\\Icons\\Spell_Nature_Regeneration"
 local GROUP = "slimPartyBuff"
-
-local function IsDruid()
-    return select(2, UnitClass("player")) == "DRUID"
-end
 
 -- Platzhalter: farbig = vorhanden (nur Testmodus), grau/rot = fehlt
 local function PaintPlaceholder(icon, has)
@@ -43,37 +39,9 @@ local function StyleButton(button, size)
     if button.SetMouseClickEnabled then button:SetMouseClickEnabled(false) end
 end
 
--- AuraContainer fuer MdW am Gruppenmitglied; nil, wenn der Client ihn nicht kennt
-local function CreateContainer(f, holder)
-    local ok, c = pcall(CreateFrame, "AuraContainer", nil, holder, "CustomAuraContainerTemplate")
-    if not ok or not c then return nil end
-    local w = holder:GetWidth()
-    local okSetup = pcall(function()
-        c:SetAllPoints(holder)
-        c:SetUnit(f.unit)
-        if c.SetEditModePreviewEnabled then c:SetEditModePreviewEnabled(false) end
-        c:SetEnabled(true)
-        -- HELPFUL ohne PLAYER: MdW von jedem Druiden zaehlt
-        c:AddAuraGroup(GROUP, "HELPFUL", {
-            maxFrameCount = 1,
-            candidateFilters = { includeSpellIDs = MOTW },
-            initializeFrame = function(button) pcall(StyleButton, button, w) end,
-        })
-        c:SetAuraGroupLayout(GROUP, { elementWidth = w, elementHeight = w, elementSpacing = 0, lineSpacing = 0 })
-        c:SetFlowLayoutAnchorPoint("TOPLEFT")
-        local fd = AnchorUtil and AnchorUtil.FlowDirection
-        c:SetFlowLayoutGrowthDirection(fd and fd.Right or 1, fd and fd.Down or 1)
-        c:SetFlowLayoutMaximumLineSize(w)
-        c:Show()
-    end)
-    if not okSetup then c:Hide() return nil end
-    return c
-end
-
 -- Nur Druiden, nur Gruppenframes. Lage: PlaceMarkers (ueber ApplyMirror) nach dem Anlegen.
 local function CreatePartyBuffs(f)
-    if not IsDruid() or not f.key:find("^party") then return end
-    EnsureAuraContainer()
+    if PlayerClass() ~= "DRUID" or not f.key:find("^party") then return end
     -- wie das Klassen-Icon: gleiche Groesse, ohne Rand
     local size = f.classIcon:GetWidth()
     local holder = CreateFrame("Frame", nil, f.caps)
@@ -83,7 +51,9 @@ local function CreatePartyBuffs(f)
     holder.icon:SetTexture(MOTW_ICON)
     holder.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     PaintPlaceholder(holder.icon, false)
-    holder.aura = CreateContainer(f, holder)
+    -- HELPFUL ohne PLAYER: MdW von jedem Druiden zaehlt; nil, wenn der Client keinen Container kennt
+    holder.aura = NewHolderContainer(holder, f.unit, GROUP, "HELPFUL", { includeSpellIDs = MOTW }, size, size,
+        function(button) StyleButton(button, size) end)
     f.motw = holder
     f:RegisterUnitEvent("UNIT_AURA", f.unit) -- Buff an/aus -> Container neu befuellen
 end
@@ -101,7 +71,7 @@ local function RefreshPartyBuffs(f)
     PaintPlaceholder(m.icon, false)
     if m.aura then
         m.aura:Show()
-        if m.aura.UpdateAllAuras then pcall(m.aura.UpdateAllAuras, m.aura) end
+        PokeContainer(m.aura)
     end
 end
 

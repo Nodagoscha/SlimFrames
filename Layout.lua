@@ -133,7 +133,6 @@ local function ApplyAll()
 end
 
 -- fuer die anderen Dateien
-ns.IsMirrored = IsMirrored
 ns.ApplyMirror = ApplyMirror
 ns.ApplyMirrorAll = ApplyMirrorAll
 ns.CreateAuraBars = CreateAuraBars
