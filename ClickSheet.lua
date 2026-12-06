@@ -16,6 +16,7 @@
 --   herausziehen nur mit Shift, hineinziehen geht immer, Rechtsklick leert nicht; Tooltip bleibt.
 --   SetupClickSheet() nach SetupClickCast, ToggleClickSheet() (/slim spick),
 --   IsClickSheetShown/SetClickSheetShown, IsClickSheetLocked/SetClickSheetLocked,
+--   IsClickSheetHarmLeft/SetClickSheetHarmLeft (Feind-Block links, sheetHarmLeft),
 --   GetClickSheetScale/SetClickSheetScale (Icongroesse als Faktor; Optionen, Config.lua),
 --   RefreshClickSheet() ruft ClickCast.lua nach jeder Aenderung (ueber ns, wird spaeter geladen)
 --
@@ -379,13 +380,23 @@ end
 ------------------------------------------------------------------------
 -- Build
 ------------------------------------------------------------------------
+-- Feind-Block links statt rechts? (SlimFramesCharDB: sheetHarmLeft)
+local function HarmLeft()
+    local db = ClickDB()
+    return db ~= nil and db.sheetHarmLeft == true
+end
+
+-- x einer Spalte; block 0 = Freund, 1 = Feind (bei "Feind links" getauscht)
 local function ColX(block, c)
+    if HarmLeft() then block = 1 - block end
     return 6 + ROW_W + block * (#MODS * (ICON + GAP) + BLOCK_GAP) + (c - 1) * (ICON + GAP)
 end
 
 -- Groesse und Lage aller Teile nach ICON (beim Aufbau und wenn sich der Faktor aendert)
 local function Layout()
-    sheet:SetSize(ColX(1, #MODS) + ICON + 6, -TOP + #ROWS * ICON + 6)
+    sheet:SetSize(math.max(ColX(0, #MODS), ColX(1, #MODS)) + ICON + 6, -TOP + #ROWS * ICON + 6)
+    sheet.friendTitle:ClearAllPoints()
+    sheet.harmTitle:ClearAllPoints()
     sheet.friendTitle:SetPoint("TOPLEFT", ColX(0, 1), -4)
     sheet.harmTitle:SetPoint("TOPLEFT", ColX(1, 1), -4)
     for c, col in ipairs(sheet.cols) do
@@ -533,6 +544,12 @@ local function SetClickSheetLocked(locked)
     ApplyLock()
 end
 
+local function SetClickSheetHarmLeft(on)
+    if not sheet then return end
+    ClickDB().sheetHarmLeft = on or nil
+    Layout()
+end
+
 -- Faktor fuer die Icongroesse (0.1 .. 2)
 local function GetClickSheetScale()
     local db = ClickDB()
@@ -560,6 +577,8 @@ ns.IsClickSheetShown = IsClickSheetShown
 ns.SetClickSheetShown = SetClickSheetShown
 ns.IsClickSheetLocked = Locked
 ns.SetClickSheetLocked = SetClickSheetLocked
+ns.IsClickSheetHarmLeft = HarmLeft
+ns.SetClickSheetHarmLeft = SetClickSheetHarmLeft
 ns.GetClickSheetScale = GetClickSheetScale
 ns.SetClickSheetScale = SetClickSheetScale
 ns.RefreshClickSheet = RefreshClickSheet
