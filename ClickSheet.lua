@@ -35,7 +35,9 @@ for _, k in ipairs(KEYS) do
     if SHOWN[k.key] then ROWS[#ROWS + 1] = k end
 end
 
-local ICON, GAP = 36, 4 -- Standardgroesse der Aktionsleiste; Abstand = goldener Spaltenrahmen (GAP/2 je Seite)
+-- Standardgroesse der Aktionsleiste. Zeilen ohne Abstand; zwischen den Spalten 2 px fuer den
+-- goldenen Rahmen (1 px) um die ganze Spalte des gehaltenen Modifiers
+local ICON, GAP = 36, 2
 local ROW_W = 70        -- Breite der Tastennamen
 local BLOCK_GAP = 10    -- Abstand zwischen Freund und Feind
 local TOP = -32         -- erste Zeile unter Titel und Modifier-Namen
@@ -361,7 +363,7 @@ end
 
 local function Build()
     local w = ColX(1, #MODS) + ICON + 6
-    local h = -TOP + #ROWS * (ICON + GAP) + 4
+    local h = -TOP + #ROWS * ICON + 6
     sheet = CreateFrame("Frame", "SlimFrames_ClickSheet", UIParent, "BackdropTemplate")
     sheet:SetSize(w, h)
     sheet:SetBackdrop({ bgFile = FLAT, edgeFile = FLAT, edgeSize = 1 })
@@ -392,8 +394,9 @@ local function Build()
             fs:SetPoint("BOTTOM", sheet, "TOPLEFT", x + ICON / 2, TOP - 2)
             col.labels[#col.labels + 1] = fs
             local bg = sheet:CreateTexture(nil, "BORDER")
-            bg:SetPoint("TOPLEFT", x - GAP / 2, TOP + GAP / 2)
-            bg:SetSize(ICON + GAP, #ROWS * (ICON + GAP))
+            -- Flaeche 1 px groesser als die Spalte: sichtbar bleibt nur der Rand um die Spalte
+            bg:SetPoint("TOPLEFT", x - 1, TOP + 1)
+            bg:SetSize(ICON + 2, #ROWS * ICON + 2)
             bg:SetColorTexture(1, 0.82, 0, 0.6)
             bg:SetAlpha(0)
             col.bg[#col.bg + 1] = bg
@@ -404,7 +407,7 @@ local function Build()
     -- Zeilen: Tastenname + Felder fuer Freund und Feind
     sheet.slots = {}
     for r, k in ipairs(ROWS) do
-        local y = TOP - (r - 1) * (ICON + GAP)
+        local y = TOP - (r - 1) * ICON
         local fs = Label(sheet, k.label, 10)
         fs:SetPoint("LEFT", sheet, "TOPLEFT", 6, y - ICON / 2)
         for block = 0, 1 do
