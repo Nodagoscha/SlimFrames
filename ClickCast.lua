@@ -11,6 +11,8 @@
 --   Feind-Belegungen starten immer den Autoangriff (/startattack vor dem Zauber, AttackMacro).
 --   Ins Leere (ApplyVoid): Mitte, Seite vorn/hinten, Bild auf/ab wirken auch ohne Frame unter der
 --   Maus - nur die Feind-Belegung aufs feindliche Ziel; Freund-Zauber nie.
+--   Kein Selbstzauber: Einheit ausser Reichweite = nichts passiert (autoSelfCast waehrend des Klicks aus,
+--   Freund-Zauber als Makrotext mit /stopspelltarget gegen den Zauber am Mauszeiger, FriendSlot).
 --   Aenderungen nur ausserhalb des Kampfs (Attribute sicherer Frames).
 --   SetupClickCast() nach dem Bauen der Frames,
 --   ToggleClickDebug() (/slim clickdebug); Spickzettel in ClickSheet.lua (nutzt die Click*-Exporte)
@@ -159,6 +161,27 @@ local function EnterSnippet()
     return table.concat(lines, "\n")
 end
 
+-- Kein Selbstzauber beim Klick auf einen Frame: ist die Einheit ausser Reichweite (oder sonst
+-- ungueltig), wuerde WoW mit "Automatisch selbst zaubern" (CVar autoSelfCast) den Zauber auf mich
+-- lenken. Nur fuer die Dauer des Klicks abschalten, danach den alten Wert zurueck (Aktionsleisten
+-- behalten ihr Verhalten). Bild auf/ab laufen ueber SetBindingClick und damit ebenfalls hier durch.
+-- Ohne Selbstzauber haengt WoW den Zauber bei ungueltiger Einheit an den Mauszeiger (Zielauswahl);
+-- das bricht /stopspelltarget im Freund-Makrotext ab (FriendSlot; SpellStopTargeting ist geschuetzt).
+local savedSelfCast
+local function NoSelfCastPre()
+    local ok, v = pcall(GetCVar, "autoSelfCast")
+    if ok and v and v ~= "0" then
+        savedSelfCast = v
+        pcall(SetCVar, "autoSelfCast", "0")
+    end
+end
+local function NoSelfCastPost()
+    if savedSelfCast then
+        pcall(SetCVar, "autoSelfCast", savedSelfCast)
+        savedSelfCast = nil
+    end
+end
+
 local function WrapFrames()
     if header then return end
     header = CreateFrame("Frame", nil, UIParent, "SecureHandlerBaseTemplate")
@@ -168,6 +191,8 @@ local function WrapFrames()
         SecureHandlerWrapScript(f, "OnEnter", header, enter)
         SecureHandlerWrapScript(f, "OnLeave", header, "self:ClearBindings()")
         SecureHandlerWrapScript(f, "OnHide", header, "self:ClearBindings()")
+        f:HookScript("PreClick", NoSelfCastPre)
+        f:HookScript("PostClick", NoSelfCastPost)
     end
 end
 
@@ -263,6 +288,16 @@ local function HarmSlot(id)
     return text and { kind = "macrotext", text = text }
 end
 
+-- Freund-Feld auf dem Frame: Zauber und Gegenstaende als Makrotext auf die Einheit unter der Maus,
+-- danach /stopspelltarget - ist sie ausser Reichweite, haengt der Zauber sonst am Mauszeiger
+-- (Selbstzauber ist beim Klick aus, siehe NoSelfCastPre). Makros laufen unveraendert.
+local function FriendSlot(b)
+    if not b or b.kind == "macro" then return b end
+    local t = Token(b)
+    if not t then return b end
+    return { kind = "macrotext", text = "/use [@mouseover] " .. t .. "\n/stopspelltarget" }
+end
+
 -- Eine Belegung (Freund oder Feind) auf einen Frame legen
 local function ApplySet(f, set, harm)
     for _, mod in ipairs(MODS) do
@@ -274,7 +309,7 @@ local function ApplySet(f, set, harm)
             else
                 local id = SlotId(mod, k)
                 local b -- nicht "harm and ... or set[id]": leeres Feind-Feld ergaebe set[id] mit set = nil
-                if harm then b = HarmSlot(id) else b = set[id] end
+                if harm then b = HarmSlot(id) else b = FriendSlot(set[id]) end
                 SetSlot(f, mod, k, b, harm)
             end
         end
