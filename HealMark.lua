@@ -2,7 +2,8 @@
 --   Kurze Striche wie an einem Lineal, von den Schneiden des Frames nach innen, bei Max-Leben
 --   minus durchschnittlicher Heilung: steht das Leben links vom Strich, heilt der Zauber ohne
 --   Ueberheilung.
---     oben (von der oberen Kante nach unten): Nachwachsen, Direktheilung + HoT-Anteil
+--     oben (von der oberen Kante nach unten): Nachwachsen, fester (direkter) Anteil; daneben
+--       4 px kuerzer: Direktheilung + HoT-Anteil
 --     unten (von der unteren Kante nach oben): Heilende Beruehrung
 --   Striche 1 px breit, silbern, mit 1 px dunkelgrauer Kontur
 --   Rang: je Zauber der hoechste Rang, der in den Klick-Zaubern (Freund-Belegung) liegt; keiner = kein Strich.
@@ -93,10 +94,12 @@ for _, spell in ipairs(HEALS) do
     for id in pairs(spell.ranks) do BY_ID[id] = spell end
 end
 
--- Marker: edge = Kante des Frames, von der der Strich ausgeht
+-- Marker: edge = Kante des Frames, von der der Strich ausgeht; direct = nur der feste Anteil
+-- (ohne HoT); short = um so viele px kuerzer
 local SPELLS = {
-    { spell = REGROWTH_SPELL, key = "regrowth", edge = "TOP" },
-    { spell = HT_SPELL,       key = "ht",       edge = "BOTTOM" },
+    { spell = REGROWTH_SPELL, key = "regrowth",       edge = "TOP", short = 4 },
+    { spell = REGROWTH_SPELL, key = "regrowthDirect", edge = "TOP", direct = true },
+    { spell = HT_SPELL,       key = "ht",             edge = "BOTTOM" },
 }
 
 local heal = {} -- [key] = aktuelle durchschnittliche Heilung (nil = kein Rang gebunden)
@@ -175,9 +178,11 @@ local function HealFor(spell, id)
     return base + bonus * c, hot
 end
 
+-- Heilung und HoT-Anteil (nicht "id and HealFor()": das liefert nur den ersten Wert)
 local function ComputeHeal(spell)
     local id = BoundSpell(spell)
-    return id and HealFor(spell, id)
+    if not id then return nil end
+    return HealFor(spell, id)
 end
 
 ------------------------------------------------------------------------
@@ -271,7 +276,8 @@ local function Create(f)
         z:SetFrameLevel(f:GetFrameLevel() + 10)
         z:SetStatusBarTexture(FLAT)
         z:SetStatusBarColor(0, 0, 0, 0) -- Fuellung unsichtbar, nur ihre Kante zaehlt
-        z.ticks = { Tick(z, TICK_W + 2, TICK_LEN + 2, 0.25, 0.25, 0.25, 0), Tick(z, TICK_W, TICK_LEN, 0.85, 0.87, 0.92, 1) }
+        local len = TICK_LEN - (spell.short or 0)
+        z.ticks = { Tick(z, TICK_W + 2, len + 2, 0.25, 0.25, 0.25, 0), Tick(z, TICK_W, len, 0.85, 0.87, 0.92, 1) }
         z:Hide()
         f.healMarks[spell.key] = z
     end
@@ -314,7 +320,8 @@ end
 ------------------------------------------------------------------------
 local function RefreshHealMark()
     for _, spell in ipairs(SPELLS) do
-        local ok, v = pcall(ComputeHeal, spell.spell)
+        local ok, v, hot = pcall(ComputeHeal, spell.spell)
+        if ok and spell.direct then v = v and hot and v - hot or nil end -- fester Anteil; ohne HoT-Wert kein Strich
         if ok then heal[spell.key] = v else Report("Heilwert " .. spell.key, v) end -- Fehler: alten Wert behalten
     end
     for _, key in ipairs(MARK_FRAMES) do
