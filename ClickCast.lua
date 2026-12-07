@@ -259,14 +259,10 @@ end
 local NO_ATTACK = { 1130 } -- Mal des Jaegers
 local function NoAttack(b) return InList(b, NO_ATTACK) end
 
--- Feind-Zauber, die sicher kein Ziel brauchen, auch wenn WoW eine Reichweite meldet (SelfSpell)
-local NO_TARGET = { 99, 5229 } -- Demoralisierendes Gebruell, Wutanfall
-
--- Zauber ohne Reichweite (Wutanfall, Tigerfuror, Schlachtruf ...) brauchen kein Ziel: sie wirken
+-- Zauber ohne Reichweite (Wutanfall, Demoralisierendes Gebruell, Tigerfuror ...) brauchen kein Ziel: sie wirken
 -- auch ohne Gegner unter der Maus bzw. ohne feindliches Ziel (nur der Autoangriff braucht einen)
 local function SelfSpell(b)
     if b.kind ~= "spell" then return false end
-    if InList(b, NO_TARGET) then return true end
     local ok, has
     if C_Spell and C_Spell.SpellHasRange then ok, has = pcall(C_Spell.SpellHasRange, b.id)
     elseif SpellHasRange then ok, has = pcall(SpellHasRange, SpellName(b.id) or "") end
