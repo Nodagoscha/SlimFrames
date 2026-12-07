@@ -2,8 +2,9 @@
 --   Kurze Striche wie an einem Lineal, von den Schneiden des Frames nach innen, bei Max-Leben
 --   minus durchschnittlicher Heilung: steht das Leben links vom Strich, heilt der Zauber ohne
 --   Ueberheilung.
---     oben (von der oberen Kante nach unten): Nachwachsen, Direktheilung + HoT-Anteil, gruen
---     unten (von der unteren Kante nach oben): Heilende Beruehrung, hell
+--     oben (von der oberen Kante nach unten): Nachwachsen, Direktheilung + HoT-Anteil
+--     unten (von der unteren Kante nach oben): Heilende Beruehrung
+--   Striche 1 px breit, silbern, mit 1 px dunkelgrauer Kontur
 --   Rang: je Zauber der hoechste Rang, der in den Klick-Zaubern (Freund-Belegung) liegt; keiner = kein Strich.
 --   Heilung: Mittel aus dem Zaubertext (Ersatz: Tabellen) + Bonusheilung x Koeffizient
 --   (Heilende Beruehrung: Zauberzeit/3,5; Nachwachsen: 0,286 direkt + 0,7 HoT; Abzug fuer Raenge
@@ -24,7 +25,7 @@ local ADDON, ns = ...
 local FLAT, frames, PlayerClass = ns.FLAT, ns.frames, ns.PlayerClass -- Core.lua
 local ClickDB = ns.ClickDB -- ClickCast.lua
 
-local TICK_W, TICK_LEN = 2, 7 -- Lineal-Strich: Breite, Laenge von der Kante nach innen (Rand + Schneide)
+local TICK_W, TICK_LEN = 1, 7 -- Lineal-Strich: Breite (echte Pixel), Laenge von der Kante nach innen (Rand + Schneide)
 local MARK_FRAMES = { "player", "party0", "party1", "party2", "party3", "party4" }
 
 -- Heilende Beruehrung je Rang: Zauber-ID -> Rang, Stufe, Zauberzeit ohne Talent, Basisheilung
@@ -94,8 +95,8 @@ end
 
 -- Marker: edge = Kante des Frames, von der der Strich ausgeht
 local SPELLS = {
-    { spell = REGROWTH_SPELL, key = "regrowth", edge = "TOP",    color = { 0.30, 0.90, 0.30 } },
-    { spell = HT_SPELL,       key = "ht",       edge = "BOTTOM", color = { 0.95, 0.95, 0.85 } },
+    { spell = REGROWTH_SPELL, key = "regrowth", edge = "TOP" },
+    { spell = HT_SPELL,       key = "ht",       edge = "BOTTOM" },
 }
 
 local heal = {} -- [key] = aktuelle durchschnittliche Heilung (nil = kein Rang gebunden)
@@ -230,17 +231,32 @@ local function Anchor(f, m)
         local z = f.healMarks[spell.key]
         z:SetReverseFill(not m)
         local fill = z:GetStatusBarTexture()
-        for _, t in ipairs(z.ticks) do
-            t:ClearAllPoints()
-            t:SetPoint(spell.edge, fill, spell.edge .. side)
+        local rim, core = z.ticks[1], z.ticks[2]
+        -- Kontur 1 px ueber die Frame-Kante hinaus nach aussen
+        local dy = spell.edge == "TOP" and -1 or 1 -- Richtung nach innen
+        rim:ClearAllPoints()
+        if PixelUtil then
+            PixelUtil.SetPoint(rim, spell.edge, fill, spell.edge .. side, 0, -dy)
+        else
+            rim:SetPoint(spell.edge, fill, spell.edge .. side, 0, -dy)
+        end
+        -- Kern an der Kontur, genau 1 echtes Pixel nach innen (seitlich und vom Ende): einzeln an der
+        -- (krummen) Kante verankert rundet WoW 1 px und 3 px verschieden, der Kern saesse nicht mittig
+        core:ClearAllPoints()
+        local corner = spell.edge .. "LEFT"
+        if PixelUtil then
+            PixelUtil.SetPoint(core, corner, rim, corner, 1, dy)
+        else
+            core:SetPoint(corner, rim, corner, 1, dy)
         end
     end
 end
 
--- Lineal-Strich; Kontur = schwarzer Strich dahinter, 1 px breiter je Seite und 1 px laenger
+-- Lineal-Strich: silbern (wie der Rand des Status-Steins) mit dunkelgrauer Kontur (Strich dahinter,
+-- 1 px groesser an jeder Seite, auch an beiden Enden); Groesse in echten Pixeln (PixelUtil), sonst verschwimmt 1 px
 local function Tick(z, w, len, r, g, b, sub)
     local t = z:CreateTexture(nil, "OVERLAY", nil, sub)
-    t:SetSize(w, len)
+    if PixelUtil then PixelUtil.SetSize(t, w, len) else t:SetSize(w, len) end
     t:SetColorTexture(r, g, b, 1)
     return t
 end
@@ -255,8 +271,7 @@ local function Create(f)
         z:SetFrameLevel(f:GetFrameLevel() + 10)
         z:SetStatusBarTexture(FLAT)
         z:SetStatusBarColor(0, 0, 0, 0) -- Fuellung unsichtbar, nur ihre Kante zaehlt
-        local c = spell.color
-        z.ticks = { Tick(z, TICK_W + 2, TICK_LEN + 1, 0, 0, 0, 0), Tick(z, TICK_W, TICK_LEN, c[1], c[2], c[3], 1) }
+        z.ticks = { Tick(z, TICK_W + 2, TICK_LEN + 2, 0.25, 0.25, 0.25, 0), Tick(z, TICK_W, TICK_LEN, 0.85, 0.87, 0.92, 1) }
         z:Hide()
         f.healMarks[spell.key] = z
     end
