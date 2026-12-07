@@ -9,7 +9,7 @@
 --   Einrichten im Spickzettel (ClickSheet.lua, /slim spick): Zauber, Gegenstaende, Makros hineinziehen,
 --   Rechtsklick entfernt, Herausziehen nimmt auf den Cursor.
 --   Fest ohne Modifier (Felder ausgegraut): Links = Ziel, Rechts = Menue, Seite hinten = Autolaufen.
---   Feind-Belegungen starten immer den Autoangriff (/startattack vor dem Zauber, AttackMacro).
+--   Feind-Belegungen starten immer den Autoangriff (/startattack nach dem Zauber, AttackMacro).
 --   Ins Leere (ApplyVoid): Mitte, Seite vorn/hinten, Bild auf/ab wirken auch ohne Frame unter der
 --   Maus - nur die Feind-Belegung aufs feindliche Ziel; Freund-Zauber nie.
 --   Kein Selbstzauber: Einheit ausser Reichweite = nichts passiert (autoSelfCast waehrend des Klicks aus,
@@ -261,7 +261,7 @@ local function AnyHarm(id)
     return false
 end
 
--- Feind-Makrotext: erst Autoangriff, dann der Zauber (wie die Aktionsleiste bei Nahkampf).
+-- Feind-Makrotext: erst der Zauber, dann Autoangriff (davor verzoegerte er z. B. Mal des Jaegers).
 -- list = { {Bedingung, Token}, ... }; /startattack mit denselben Bedingungen, damit eine Form
 -- ohne Belegung auch keinen Angriff startet. nil = nichts belegt
 local function AttackMacro(list)
@@ -271,7 +271,7 @@ local function AttackMacro(list)
         conds[i] = "[" .. e[1] .. "]"
         parts[i] = "[" .. e[1] .. "] " .. e[2]
     end
-    return "/startattack " .. table.concat(conds, "; ") .. "\n/use " .. table.concat(parts, "; ")
+    return "/use " .. table.concat(parts, "; ") .. "\n/startattack " .. table.concat(conds, "; ")
 end
 
 -- Bedingung fuer die Normalgestalt: [noform], sobald der Charakter Formen hat (keine Vererbung
