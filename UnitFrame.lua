@@ -9,6 +9,7 @@ local S = ns.state
 local BarColor, CAST_EVENTS, DB, FADING, ForceShow, frames, HP_H, LAYOUT, ORDER, PowerColor, PowerTokenColor, PP_H, TEST, UpdatePlayerVisibility, WatchVisibility = ns.BarColor, ns.CAST_EVENTS, ns.DB, ns.FADING, ns.ForceShow, ns.frames, ns.HP_H, ns.LAYOUT, ns.ORDER, ns.PowerColor, ns.PowerTokenColor, ns.PP_H, ns.TEST, ns.UpdatePlayerVisibility, ns.WatchVisibility -- Core.lua
 local AddBarBg, AddTopBarBg, ApplyCapStyle, FontPath, RolePath, SetCapMarks = ns.AddBarBg, ns.AddTopBarBg, ns.ApplyCapStyle, ns.FontPath, ns.RolePath, ns.SetCapMarks -- Media.lua
 local CreateHappiness, CreateLeaderIcon, CreatePvPIcon, CreateRaidIcon, PetHappiness, ShowCombatDot, ShowHappiness, ShowPvPIcon, ShowRaidIcon, UpdateLeaderIcon, UpdatePvPIcon, UpdateRaidIcon = ns.CreateHappiness, ns.CreateLeaderIcon, ns.CreatePvPIcon, ns.CreateRaidIcon, ns.PetHappiness, ns.ShowCombatDot, ns.ShowHappiness, ns.ShowPvPIcon, ns.ShowRaidIcon, ns.UpdateLeaderIcon, ns.UpdatePvPIcon, ns.UpdateRaidIcon -- Markers.lua
+local ShowRangeDot, UpdateRangeDot = ns.ShowRangeDot, ns.UpdateRangeDot -- Markers.lua
 local LayoutBlockCaps = ns.LayoutBlockCaps -- Party.lua
 local CreateCastGlint, PaintThreat, SetClassIcon, UnitClassToken, UpdateCast, UpdateHealth, UpdateIdentity, UpdatePower, UpdateThreat = ns.CreateCastGlint, ns.PaintThreat, ns.SetClassIcon, ns.UnitClassToken, ns.UpdateCast, ns.UpdateHealth, ns.UpdateIdentity, ns.UpdatePower, ns.UpdateThreat -- Bars.lua
 local RefreshNativeDots = ns.RefreshNativeDots -- Dots.lua
@@ -44,7 +45,9 @@ local function UpdateTest(f)
     f.name:SetText(isPlayer and UnitName("player") or d.name)
     f.name:SetShown(DB.names)
     if f.happy then
-        if isPlayer then ShowCombatDot(f, true) else ShowHappiness(f, d.happiness) end
+        if isPlayer then ShowCombatDot(f, true)
+        elseif f.isMember then ShowRangeDot(f, d.far == true)
+        else ShowHappiness(f, d.happiness) end
     end
     if f.raidIcon then ShowRaidIcon(f, d.raidIcon) end
     if f.leader then f.leader:SetShown(d.leader == true) end
@@ -98,7 +101,9 @@ local function Update(f)
     UpdateCast(f)
     UpdateThreat(f)
     if f.happy then
-        if f.unit == "player" then ShowCombatDot(f, UnitAffectingCombat("player")) else ShowHappiness(f, PetHappiness()) end
+        if f.unit == "player" then ShowCombatDot(f, UnitAffectingCombat("player"))
+        elseif f.isMember then UpdateRangeDot(f)
+        else ShowHappiness(f, PetHappiness()) end
     end
     if f.raidIcon then UpdateRaidIcon(f) end
     if f.leader then UpdateLeaderIcon(f) end
@@ -251,7 +256,9 @@ local function CreateUnitFrame(key)
     f.caps.left = f.caps:CreateTexture(nil, "OVERLAY")
     f.caps.right = f.caps:CreateTexture(nil, "OVERLAY")
     ApplyCapStyle(f)
-    if unit == "pet" or unit == "player" then CreateHappiness(f) end -- Pet: Zufriedenheit, Player: Kampf
+    f.isMember = unit:find("^party[1-4]") ~= nil -- Gruppenmitglied (nicht ich: party0)
+    -- Pet: Zufriedenheit, Player: Kampf, Mitglied: ausser Reichweite
+    if unit == "pet" or unit == "player" or f.isMember then CreateHappiness(f) end
     if unit == "target" then CreateRaidIcon(f) end
     if unit == "player" or unit:find("^party") then CreateLeaderIcon(f) end
     if unit == "player" then CreatePvPIcon(f) end
@@ -300,6 +307,16 @@ local function CreateUnitFrame(key)
                 UpdateHealth(self)
                 UpdatePower(self)
             end
+        end)
+    end
+    if f.isMember then
+        -- Reichweite hat kein verlaessliches Event: 2x pro Sekunde abfragen, nur solange sichtbar
+        local elapsed = 0
+        f:SetScript("OnUpdate", function(self, dt)
+            elapsed = elapsed + dt
+            if elapsed < 0.5 then return end
+            elapsed = 0
+            if not S.testMode then UpdateRangeDot(self) end
         end)
     end
     f:SetScript("OnShow", Update)

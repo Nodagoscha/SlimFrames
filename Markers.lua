@@ -1,10 +1,11 @@
 -- SlimFrames: Markierungen am Frame
---   Status-Punkt (f.happy) auf der rechten Klammer: Pet = Zufriedenheit, Player = Kampf/Erholung
+--   Status-Punkt (f.happy) auf der rechten Klammer: Pet = Zufriedenheit, Player = Kampf/Erholung;
+--   Gruppe (party1-4): rot = ausser Reichweite
 --   Symbole auf f.caps (ueber Balken und Klammer): Zielmarkierung (Target), Krone (Player/Gruppe),
 --   PvP-Wappen (Player). PlaceMarkers setzt alle Positionen (aufgerufen von ApplyMirror).
 
 local ADDON, ns = ...
-local UpdatePlayerVisibility = ns.UpdatePlayerVisibility -- Core.lua
+local FADING, UpdatePlayerVisibility = ns.FADING, ns.UpdatePlayerVisibility -- Core.lua
 local CapStyle, MEDIA = ns.CapStyle, ns.MEDIA -- Media.lua
 
 -- Symbol-Textur auf f.caps anlegen, versteckt
@@ -140,6 +141,28 @@ local function ShowCombatDot(f, inCombat)
     end
 end
 
+-- Gruppe: rot, solange das Mitglied ausser Reichweite ist (UnitInRange, ca. 40 m).
+-- UpdateRangeDot laeuft per OnUpdate (UnitFrame.lua).
+local function ShowRangeDot(f, far)
+    f.happy:SetAlpha(1)
+    if far then PaintDot(f, "Ausser Reichweite", nil, HAPPINESS[1].color) else f.happy:Hide() end
+end
+
+local function UpdateRangeDot(f)
+    if not UnitExists(f.unit) then f.happy:Hide() return end
+    local ok, inRange = pcall(UnitInRange, f.unit)
+    if not ok then f.happy:Hide() return end
+    if issecretvalue and issecretvalue(inRange) then
+        -- geheimer Wert (Midnight): nicht pruefbar, aber SetAlphaFromBoolean nimmt ihn an
+        -- (wie Blizzards Gruppenframes): in Reichweite = unsichtbar, sonst sichtbar
+        if not f.happy.SetAlphaFromBoolean then f.happy:Hide() return end
+        PaintDot(f, "Ausser Reichweite", nil, HAPPINESS[1].color)
+        f.happy:SetAlphaFromBoolean(inRange, 0, 1)
+        return
+    end
+    ShowRangeDot(f, not inRange) -- "checked" nicht abfragen: manche Clients liefern dort immer false
+end
+
 local function CreateHappiness(f)
     local p = CreateFrame("Frame", nil, f)
     p:SetSize(HAPPY_SIZE, HAPPY_SIZE)
@@ -152,10 +175,12 @@ local function CreateHappiness(f)
     p.rim:SetAllPoints(); p.rim:SetTexture(MEDIA .. "PunktStein")
     p.rim:SetVertexColor(0.85, 0.87, 0.92)
     p:EnableMouse(true)
-    -- Hover zaehlt fuer das Einblenden von Player/Pet mit
+    -- Hover zaehlt fuer das Einblenden von Player/Pet mit (Gruppe blendet nicht aus)
     p:SetScript("OnEnter", function(self)
-        f.hover = true
-        UpdatePlayerVisibility(f, InCombatLockdown())
+        if FADING[f.key] then
+            f.hover = true
+            UpdatePlayerVisibility(f, InCombatLockdown())
+        end
         local tip = self.tip
         if not tip then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -164,8 +189,10 @@ local function CreateHappiness(f)
         GameTooltip:Show()
     end)
     p:SetScript("OnLeave", function()
-        f.hover = false
-        UpdatePlayerVisibility(f, InCombatLockdown())
+        if FADING[f.key] then
+            f.hover = false
+            UpdatePlayerVisibility(f, InCombatLockdown())
+        end
         GameTooltip:Hide()
     end)
     p:Hide()
@@ -224,5 +251,7 @@ ns.UpdatePvPIcon = UpdatePvPIcon
 ns.PetHappiness = PetHappiness
 ns.ShowHappiness = ShowHappiness
 ns.ShowCombatDot = ShowCombatDot
+ns.ShowRangeDot = ShowRangeDot
+ns.UpdateRangeDot = UpdateRangeDot
 ns.CreateHappiness = CreateHappiness
 ns.PlaceMarkers = PlaceMarkers
