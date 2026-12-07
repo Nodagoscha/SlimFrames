@@ -7,7 +7,8 @@
 --   RefreshCooldowns/RefreshActive/RefreshRange): grau = nicht nutzbar, blau = zu wenig Mana,
 --   rot = Feind-Feld ausser Reichweite des Ziels, Abklingzeit inkl. GCD, gelber Rahmen solange
 --   aktiv (Autoangriff, Form, vorgemerkter Zauber), Anzahl bei Gegenstaenden. Makros zaehlen als
---   ihr Zauber/Gegenstand.
+--   ihr Zauber/Gegenstand. Rotes "!" mit weissem Rand oben links: hoeherer Rang im Zauberbuch (nur bei offenem
+--   Zauberbuch, RefreshRanks; Haken an SpellBookFrame/PlayerSpellsFrame, HookBooks).
 --   Belegen: hineinziehen oder mit Zauber am Cursor anklicken = belegen (tauscht),
 --   herausziehen = aufnehmen, Rechtsklick = leeren. Feind-Felder schreiben in die aktuelle Form
 --   (0 = Normalgestalt). Symbol ueberfahren zeigt den Tooltip, Ziehen am Hintergrund verschiebt.
@@ -21,7 +22,7 @@
 --   RefreshClickSheet() ruft ClickCast.lua nach jeder Aenderung (ueber ns, wird spaeter geladen)
 --
 -- Inhalt: Hilfen (Label, FormName) - Felder (Locked, SlotOnEnter, Belegen: Target/Drop/Take/Clear, Chrome, CreateSlot) - Zustand wie Aktionsleiste
---   (Resolve, UsableRaw, RefreshUsable, RefreshCooldowns, RefreshActive, RefreshRange, RefreshCounts) - Refresh -
+--   (Resolve, UsableRaw, RefreshUsable, RefreshCooldowns, RefreshActive, RefreshRange, RefreshCounts), Rang-Warnung (RankOf, BookRanks, RefreshRanks, HookBooks) - Refresh -
 --   Layout (Groesse/Lage nach ICON), Build (Hub fuer Ereignisse + zwei Fenster) - Toggle/Setup/Optionen (ApplyLock, Scale)
 
 local ADDON, ns = ...
@@ -29,7 +30,7 @@ local FLAT, FONT = ns.FLAT, ns.FONT -- Core.lua
 local MODS, KEYS, SlotId = ns.ClickMods, ns.ClickKeys, ns.ClickSlotId -- ClickCast.lua
 local IsReserved, RESERVED = ns.ClickIsReserved, ns.ClickReserved -- ClickCast.lua
 local BindingIcon, SpellName, ClickDB = ns.ClickBindingIcon, ns.ClickSpellName, ns.ClickDB -- ClickCast.lua
-local SetSpellTooltip = ns.ClickSetSpellTooltip -- ClickCast.lua
+local SetSpellTooltip, SpellSubtext = ns.ClickSetSpellTooltip, ns.ClickSpellSubtext -- ClickCast.lua
 local SetClickBinding, DropCursor = ns.SetClickBinding, ns.ClickDropCursor -- ClickCast.lua
 local PickupBinding, VoidHint = ns.ClickPickupBinding, ns.ClickVoidHint -- ClickCast.lua
 
@@ -94,6 +95,9 @@ local function SlotOnEnter(self)
     local form = FormName()
     GameTooltip:AddLine(self.mod.label .. " + " .. self.k.label .. (not self.harm and " (Freund)"
         or form and (" (Feind in " .. form .. ")") or " (Feind, Normalgestalt)"), 0.6, 0.6, 0.6)
+    if self.higher then
+        GameTooltip:AddLine("Hoeherer Rang im Zauberbuch: Rang " .. self.higher, 1, 0.2, 0.2)
+    end
     local void = self.harm and VoidHint(self.mod, self.k, self.id)
     if void then GameTooltip:AddLine(void, 1, 0.82, 0) end
     if not IsReserved(self.mod, self.k) then
@@ -170,6 +174,18 @@ local function CreateSlot(win, mod, k, harm)
     over:SetFrameLevel(s.cd:GetFrameLevel() + 1)
     s.count = Label(over, "", 8)
     s.count:SetPoint("BOTTOMRIGHT", 0, 1)
+    -- hoeherer Rang im Zauberbuch (nur bei offenem Zauberbuch, RefreshRanks)
+    -- kraeftiges Rot mit weissem Rand: vier weisse Kopien, je 1 px versetzt, hinter dem roten "!"
+    s.rankWarn = CreateFrame("Frame", nil, over)
+    s.rankWarn:SetAllPoints()
+    for _, d in ipairs({ { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 }, { 0, 0 } }) do
+        local fs = s.rankWarn:CreateFontString(nil, "OVERLAY", nil, d[1] == 0 and d[2] == 0 and 2 or 1)
+        fs:SetFont(FONT, 20, "")
+        fs:SetText("!")
+        fs:SetPoint("TOPLEFT", 3 + d[1], -2 + d[2])
+        if d[1] == 0 and d[2] == 0 then fs:SetTextColor(1, 0, 0) else fs:SetTextColor(1, 1, 1) end
+    end
+    s.rankWarn:Hide()
     if IsReserved(mod, k) then
         local t = Chrome(Label(s, SHORT[k.key] or "?", 10))
         t:SetPoint("CENTER")
@@ -328,6 +344,85 @@ local function RefreshCounts()
     end
 end
 
+-- Rang-Warnung: hoeherer Rang des Zaubers im Zauberbuch, nur solange das Zauberbuch offen ist
+-- Rangnummer aus "Rang 3" / "Rank 3"; nil = Zauber ohne Rang
+local function RankOf(id)
+    local sub = SpellSubtext(id)
+    local n = sub and sub:match("%d+")
+    return n and tonumber(n)
+end
+
+-- Hoechster gelernter Rang je Zaubername im Zauberbuch: { [Name] = Rang }
+local function BookRanks()
+    local best = {}
+    local function add(id)
+        if type(id) ~= "number" then return end
+        local name, r = SpellName(id), RankOf(id)
+        if name and r and r > (best[name] or 0) then best[name] = r end
+    end
+    if C_SpellBook and C_SpellBook.GetNumSpellBookSkillLines then
+        local bank = Enum.SpellBookSpellBank.Player
+        local SPELL = Enum.SpellBookItemType and Enum.SpellBookItemType.Spell
+        for t = 1, C_SpellBook.GetNumSpellBookSkillLines() do
+            local line = C_SpellBook.GetSpellBookSkillLineInfo(t)
+            if line then
+                for i = line.itemIndexOffset + 1, line.itemIndexOffset + line.numSpellBookItems do
+                    local info = C_SpellBook.GetSpellBookItemInfo(i, bank)
+                    -- nur Gelerntes (kein "FutureSpell")
+                    if info and (not SPELL or info.itemType == SPELL) then add(info.spellID) end
+                end
+            end
+        end
+    elseif GetNumSpellTabs then
+        for t = 1, GetNumSpellTabs() do
+            local _, _, offset, num = GetSpellTabInfo(t)
+            for i = offset + 1, offset + num do
+                local kind, id = GetSpellBookItemInfo(i, BOOKTYPE_SPELL or "spell")
+                if kind == "SPELL" then add(id) end
+            end
+        end
+    end
+    return best
+end
+
+local BOOKS = { "SpellBookFrame", "PlayerSpellsFrame" } -- alter und neuer Client
+local function BookOpen()
+    for _, name in ipairs(BOOKS) do
+        local f = _G[name]
+        if f and f:IsShown() then return true end
+    end
+    return false
+end
+
+local function RefreshRanks()
+    if not sheet or not sheet:IsShown() then return end
+    local ok, best = false, nil
+    if BookOpen() then ok, best = pcall(BookRanks) end
+    for _, s in ipairs(sheet.slots) do
+        local higher
+        if ok and best and s.kind == "spell" then
+            local r = RankOf(s.rid)
+            local top = r and best[SpellName(s.rid)]
+            if top and top > r then higher = top end
+        end
+        s.higher = higher
+        s.rankWarn:SetShown(higher ~= nil)
+    end
+end
+
+-- Zauberbuch auf/zu: Haken an beide Fenster, sobald es sie gibt (das neue laedt erst bei Bedarf)
+local hooked = {}
+local function HookBooks()
+    for _, name in ipairs(BOOKS) do
+        local f = _G[name]
+        if f and not hooked[name] then
+            hooked[name] = true
+            f:HookScript("OnShow", RefreshRanks)
+            f:HookScript("OnHide", RefreshRanks)
+        end
+    end
+end
+
 local function RefreshClickSheet()
     if not sheet or not sheet:IsShown() then return end
     local db = ClickDB()
@@ -364,6 +459,7 @@ local function RefreshClickSheet()
     RefreshCooldowns()
     RefreshActive()
     RefreshCounts()
+    RefreshRanks()
 end
 
 ------------------------------------------------------------------------
@@ -552,6 +648,10 @@ local function SetupClickSheet()
     SetClickSheetScale(GetClickSheetScale())
     ApplyLock()
     if ClickDB().sheet then sheet:Show() end
+    HookBooks()
+    local watch = CreateFrame("Frame")
+    watch:RegisterEvent("ADDON_LOADED") -- Zauberbuch-Fenster, das erst bei Bedarf laedt
+    watch:SetScript("OnEvent", HookBooks)
 end
 
 -- fuer die anderen Dateien

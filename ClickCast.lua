@@ -554,6 +554,7 @@ ns.ClickReserved = RESERVED
 ns.ClickBindingIcon = BindingIcon
 ns.ClickSpellName = SpellName
 ns.ClickSetSpellTooltip = SetSpellTooltip
+ns.ClickSpellSubtext = SpellSubtext
 ns.SetClickBinding = SetClickBinding
 ns.ClickDropCursor = DropCursor
 ns.ClickPickupBinding = PickupBinding
