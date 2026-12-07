@@ -245,23 +245,30 @@ local function Anchor(f, m)
         else
             rim:SetPoint(spell.edge, fill, spell.edge .. side, 0, -dy)
         end
-        -- Kern an der Kontur, genau 1 echtes Pixel nach innen (seitlich und vom Ende): einzeln an der
-        -- (krummen) Kante verankert rundet WoW 1 px und 3 px verschieden, der Kern saesse nicht mittig
+        -- Kern = Kontur, an allen Seiten 1 echtes Pixel nach innen (zwei Ecken, keine eigene Groesse):
+        -- mit eigener 1-px-Groesse rundete WoW seine Kanten manchmal auf dasselbe Pixel, der Kern
+        -- verschwand; so haengen alle Kanten an derselben Rundung wie die Kontur
         core:ClearAllPoints()
-        local corner = spell.edge .. "LEFT"
-        if PixelUtil then
-            PixelUtil.SetPoint(core, corner, rim, corner, 1, dy)
-        else
-            core:SetPoint(corner, rim, corner, 1, dy)
-        end
+        local set = PixelUtil and PixelUtil.SetPoint or function(t, ...) t:SetPoint(...) end
+        set(core, "TOPLEFT", rim, "TOPLEFT", 1, -1)
+        set(core, "BOTTOMRIGHT", rim, "BOTTOMRIGHT", -1, 1)
     end
 end
 
 -- Lineal-Strich: silbern (wie der Rand des Status-Steins) mit dunkelgrauer Kontur (Strich dahinter,
 -- 1 px groesser an jeder Seite, auch an beiden Enden); Groesse in echten Pixeln (PixelUtil), sonst verschwimmt 1 px
+-- (w = nil: Groesse ergibt sich aus den Ankern, siehe Anchor)
+-- Kein Einrasten auf das Pixelraster: WoW rastet jede Kante einzeln ein, an krummen Positionen wurde
+-- die Kontur so mal 2, mal 4 px breit und der Kern 0 px. Ohne Einrasten deckt eine Flaeche genau die
+-- Pixel, deren Mitte darin liegt - 3 px Breite (in echten Pixeln) sind immer genau 3 Pixel, 1 px
+-- immer genau 1. Die Position selbst laesst sich nicht runden (sie folgt dem geheimen Max-Leben).
 local function Tick(z, w, len, r, g, b, sub)
     local t = z:CreateTexture(nil, "OVERLAY", nil, sub)
-    if PixelUtil then PixelUtil.SetSize(t, w, len) else t:SetSize(w, len) end
+    if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(false) end
+    if t.SetTexelSnappingBias then t:SetTexelSnappingBias(0) end
+    if w then
+        if PixelUtil then PixelUtil.SetSize(t, w, len) else t:SetSize(w, len) end
+    end
     t:SetColorTexture(r, g, b, 1)
     return t
 end
@@ -277,7 +284,7 @@ local function Create(f)
         z:SetStatusBarTexture(FLAT)
         z:SetStatusBarColor(0, 0, 0, 0) -- Fuellung unsichtbar, nur ihre Kante zaehlt
         local len = TICK_LEN - (spell.short or 0)
-        z.ticks = { Tick(z, TICK_W + 2, len + 2, 0.25, 0.25, 0.25, 0), Tick(z, TICK_W, len, 0.85, 0.87, 0.92, 1) }
+        z.ticks = { Tick(z, TICK_W + 2, len + 2, 0.25, 0.25, 0.25, 0), Tick(z, nil, nil, 0.85, 0.87, 0.92, 1) }
         z:Hide()
         f.healMarks[spell.key] = z
     end
