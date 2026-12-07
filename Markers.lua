@@ -166,7 +166,8 @@ end
 local function CreateHappiness(f)
     local p = CreateFrame("Frame", nil, f)
     p:SetSize(HAPPY_SIZE, HAPPY_SIZE)
-    p:SetFrameLevel(f:GetFrameLevel() + 7) -- ueber der Klammer
+    -- ganz vorn: ueber Klammer (+5), Block-Klammer (+6), MdW-Markierung (+8), Heil-Marker (+10)
+    p:SetFrameLevel(f:GetFrameLevel() + 20)
     p.gem = p:CreateTexture(nil, "ARTWORK")
     p.gem:SetPoint("TOPLEFT", 1, -1); p.gem:SetPoint("BOTTOMRIGHT", -1, 1)
     p.gem:SetTexture(MEDIA .. "PunktStein")
