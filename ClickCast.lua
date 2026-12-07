@@ -12,6 +12,7 @@
 --   Feind-Belegungen starten den Autoangriff (/startattack nach dem Zauber, AttackMacro; nicht bei Mal des Jaegers, NoAttack).
 --   Ins Leere (ApplyVoid): Mitte, Seite vorn/hinten, Bild auf/ab wirken auch ohne Frame unter der
 --   Maus - nur die Feind-Belegung aufs feindliche Ziel; Freund-Zauber nie.
+--   Feind-Zauber ohne Reichweite (Wutanfall, Tigerfuror ...) wirken auch ohne Gegner/Ziel (SelfSpell).
 --   Kein Selbstzauber: Einheit ausser Reichweite = nichts passiert (autoSelfCast waehrend des Klicks aus,
 --   Freund-Zauber als Makrotext mit /stopspelltarget gegen den Zauber am Mauszeiger, FriendSlot).
 --   Aenderungen nur ausserhalb des Kampfs (Attribute sicherer Frames).
@@ -22,10 +23,11 @@
 --   Tabellen    CLICK_FRAMES, MODS (Spalten), KEYS (Zeilen), Datei-Locals (CDB, header, void ...)
 --   Daten       SlotId, RESERVED/IsReserved, SpellSubtext/SetSpellTooltip, Cursor <-> Bindung (CursorBinding, PickupBinding)
 --   Secure      EnterSnippet/WrapFrames (Hover-Bindung Bild auf/ab), Attributnamen (Suffix, AttrNames),
---               SetSlot, Feind je Form (Token, HarmSet, FormOverrides, AnyHarm, AttackMacro, HarmSlot), ApplySet
+--               SetSlot, Feind je Form (Token, HarmSet, InList, NoAttack, SelfSpell, FormOverrides, AnyHarm, Entry, AttackMacro, NoForm, HarmList, HarmSlot), ApplySet
 --   Ins Leere   VoidAction (Makrotext, nur Feind), ApplyVoid; danach ApplyBindings (alles anwenden, Kampf -> pending)
 --   Belegen     SetClickBinding, DropCursor, VoidHint (fuer den Spickzettel)
---   Diagnose    /slim clickdebug: PreClick-Hook und Ereignisse im Chat
+--   Diagnose    /slim clickdebug: PreClick-Hook (DebugResolve: Form, Feind-Umlenkung, was das Makro waehlt),
+--               Fehlermeldungen, Formwechsel und Zauber im Chat
 --   Start       Ereignisse (Formen, Kampfende), SetupClickCast (DB anlegen/umziehen)
 --
 -- Attributnamen (Beispiel Strg):
@@ -243,24 +245,41 @@ local function HarmSet(form)
     return t
 end
 
--- Feind-Zauber ohne Autoangriff (nur markieren, nicht angreifen); Rang 1, alle Raenge ueber den Namen
-local NO_ATTACK = { 1130 } -- Mal des Jaegers
-local function NoAttack(b)
+-- Zauber b in der Liste? (Zauber-IDs von Rang 1, alle Raenge ueber den Namen)
+local function InList(b, list)
     if b.kind ~= "spell" then return false end
     local name = SpellName(b.id) or b.name
-    for _, id in ipairs(NO_ATTACK) do
+    for _, id in ipairs(list) do
         if name and name == SpellName(id) then return true end
     end
     return false
 end
 
--- Eigene Feind-Belegungen einzelner Formen fuer ein Feld: { {form, token, ohneAngriff}, ... }
+-- Feind-Zauber ohne Autoangriff (nur markieren, nicht angreifen)
+local NO_ATTACK = { 1130 } -- Mal des Jaegers
+local function NoAttack(b) return InList(b, NO_ATTACK) end
+
+-- Feind-Zauber, die sicher kein Ziel brauchen, auch wenn WoW eine Reichweite meldet (SelfSpell)
+local NO_TARGET = { 99, 5229 } -- Demoralisierendes Gebruell, Wutanfall
+
+-- Zauber ohne Reichweite (Wutanfall, Tigerfuror, Schlachtruf ...) brauchen kein Ziel: sie wirken
+-- auch ohne Gegner unter der Maus bzw. ohne feindliches Ziel (nur der Autoangriff braucht einen)
+local function SelfSpell(b)
+    if b.kind ~= "spell" then return false end
+    if InList(b, NO_TARGET) then return true end
+    local ok, has
+    if C_Spell and C_Spell.SpellHasRange then ok, has = pcall(C_Spell.SpellHasRange, b.id)
+    elseif SpellHasRange then ok, has = pcall(SpellHasRange, SpellName(b.id) or "") end
+    return ok and (has == false or has == 0) -- nil (unbekannt) = wie bisher mit Ziel
+end
+
+-- Eigene Feind-Belegungen einzelner Formen fuer ein Feld: { {form, Belegung, token}, ... }
 local function FormOverrides(id)
     local list = {}
     for i = 1, numForms do
         local b = CDB.forms[i] and CDB.forms[i][id]
         local t = b and b.kind ~= "macro" and Token(b)
-        if t then list[#list + 1] = { i, t, NoAttack(b) } end
+        if t then list[#list + 1] = { i, b, t } end
     end
     return list
 end
@@ -272,26 +291,42 @@ local function AnyHarm(id)
     return false
 end
 
+-- Eintrag fuer AttackMacro: unit = "@mouseover"/"@target", form = "form:n", "noform" oder "".
+-- use: Bedingung fuer /use (Zauber ohne Reichweite nur die Form, SelfSpell); attack: Bedingung
+-- fuer /startattack (immer mit feindlicher Einheit), nil = ohne Autoangriff (NoAttack)
+local function Entry(unit, form, b, t)
+    local foe = unit .. ",harm,nodead" .. (form ~= "" and ("," .. form) or "")
+    return { use = SelfSpell(b) and form or foe, attack = not NoAttack(b) and foe or nil, token = t }
+end
+
 -- Feind-Makrotext: erst der Zauber, dann Autoangriff (davor verzoegerte er z. B. Mal des Jaegers).
--- list = { {Bedingung, Token, ohneAngriff}, ... }; /startattack mit denselben Bedingungen, damit
--- eine Form ohne Belegung auch keinen Angriff startet; Eintraege mit ohneAngriff (NoAttack) fehlen
--- dort. nil = nichts belegt
+-- list = { Entry, ... }; /startattack mit den Bedingungen je Eintrag, damit eine Form ohne
+-- Belegung auch keinen Angriff startet. nil = nichts belegt
 local function AttackMacro(list)
     if #list == 0 then return nil end
     local conds, parts = {}, {}
     for i, e in ipairs(list) do
-        if not e[3] then conds[#conds + 1] = "[" .. e[1] .. "]" end
-        parts[i] = "[" .. e[1] .. "] " .. e[2]
+        if e.attack then conds[#conds + 1] = "[" .. e.attack .. "]" end
+        parts[i] = "[" .. e.use .. "] " .. e.token
     end
     local text = "/use " .. table.concat(parts, "; ")
     if #conds > 0 then text = text .. "\n/startattack " .. table.concat(conds, "; ") end
     return text
 end
 
--- Bedingung fuer die Normalgestalt: [noform], sobald der Charakter Formen hat (keine Vererbung
--- in die Formen); ohne Formen gilt sie immer
-local function NoForm(cond)
-    return numForms > 0 and (cond .. ",noform") or cond
+-- Bedingung fuer die Normalgestalt: noform, sobald der Charakter Formen hat (keine Vererbung
+-- in die Formen); ohne Formen gilt sie immer ("")
+local function NoForm()
+    return numForms > 0 and "noform" or ""
+end
+
+-- Liste fuer AttackMacro aus Form-Belegungen (ov) und Normalgestalt (def)
+local function HarmList(unit, ov, def)
+    local list = {}
+    for _, o in ipairs(ov) do list[#list + 1] = Entry(unit, "form:" .. o[1], o[2], o[3]) end
+    local t = def and def.kind ~= "macro" and Token(def)
+    if t then list[#list + 1] = Entry(unit, NoForm(), def, t) end
+    return list
 end
 
 -- Feind-Feld auf dem Frame: immer Makrotext mit /startattack; Form-Belegungen ueber [form:n],
@@ -302,11 +337,7 @@ local function HarmSlot(id)
     local def = CDB.forms[0][id]
     local ov = FormOverrides(id)
     if #ov == 0 and def and def.kind == "macro" then return def end
-    local list = {}
-    for _, o in ipairs(ov) do list[#list + 1] = { "@mouseover,harm,nodead,form:" .. o[1], o[2], o[3] } end
-    local t = def and def.kind ~= "macro" and Token(def)
-    if t then list[#list + 1] = { NoForm("@mouseover,harm,nodead"), t, NoAttack(def) } end
-    local text = AttackMacro(list)
+    local text = AttackMacro(HarmList("@mouseover", ov, def))
     return text and { kind = "macrotext", text = text }
 end
 
@@ -349,11 +380,7 @@ end
 -- Attribut ("macro" = Makroname, "macrotext") und Wert fuer eine Taste ins Leere; nil = nichts
 local function VoidAction(harm, ov)
     if #ov == 0 and harm and harm.kind == "macro" then return "macro", harm.name end -- Makro zielt selbst
-    local list = {}
-    for _, o in ipairs(ov) do list[#list + 1] = { "@target,harm,nodead,form:" .. o[1], o[2], o[3] } end
-    local h = harm and harm.kind ~= "macro" and Token(harm)
-    if h then list[#list + 1] = { NoForm("@target,harm,nodead"), h, NoAttack(harm) } end
-    local text = AttackMacro(list)
+    local text = AttackMacro(HarmList("@target", ov, harm))
     if text then return "macrotext", text end
 end
 
@@ -470,6 +497,30 @@ local debugOn, debugHooked = false, false
 local debugEv = CreateFrame("Frame")
 local function Dbg(text) print("|cffffd200SlimFrames:|r " .. text) end
 
+-- Wie Blizzards SecureActionButton aufloesen: Feind-Umlenkung (harmbutton), Typ, und bei Makrotext
+-- je /use-Zeile, was die Bedingungen gerade waehlen (SecureCmdOptionParse) -> eine Zeile Text
+local function DebugResolve(self, button)
+    local unit = SecureButton_GetModifiedUnit(self, button)
+    local b = button
+    if unit and UnitCanAttack("player", unit) then
+        b = SecureButton_GetModifiedAttribute(self, "harmbutton", button) or button
+    end
+    local t = SecureButton_GetModifiedAttribute(self, "type", b)
+    local out = ("Form %d | Taste %s | Typ %s"):format(GetShapeshiftForm() or 0, tostring(b), tostring(t))
+    if t == "macro" then
+        local mt = SecureButton_GetModifiedAttribute(self, "macrotext", b)
+        for line in (mt or ""):gmatch("[^\n]+") do
+            local cmd, rest = line:match("^(/%S+)%s*(.*)$")
+            if cmd == "/use" or cmd == "/startattack" then
+                local action, target = SecureCmdOptionParse(rest)
+                out = out .. (" | %s -> %s%s"):format(cmd, action == nil and "nichts" or (action == "" and "ja" or action),
+                    target and (" @" .. target) or "")
+            end
+        end
+    end
+    return out
+end
+
 local function DebugClick(self, button, down)
     if not debugOn then return end
     local suffix = SecureButton_GetButtonSuffix and SecureButton_GetButtonSuffix(button) or "?"
@@ -484,11 +535,17 @@ local function DebugClick(self, button, down)
     Dbg(("Klick %s %s %s | gedrueckt: %s| belegt: %s"):format(self:GetName() or "?", tostring(button),
         down and "runter" or "hoch", mods ~= "" and mods or "nichts ",
         #raw > 0 and table.concat(raw, " ") or "-"))
+    local ok, text = pcall(DebugResolve, self, button)
+    Dbg(ok and text or ("Aufloesen fehlgeschlagen: " .. tostring(text)))
 end
 
 debugEv:SetScript("OnEvent", function(_, event, a, b, c)
     if event == "MODIFIER_STATE_CHANGED" then
         Dbg(("Modifier %s %s"):format(tostring(a), b == 1 and "gedrueckt" or "losgelassen"))
+    elseif event == "UI_ERROR_MESSAGE" then -- a = Typ, b = Text (z. B. "Noch nicht bereit")
+        Dbg("|cffff4040Fehler:|r " .. tostring(b or a))
+    elseif event == "UPDATE_SHAPESHIFT_FORM" then
+        Dbg(("Form -> %d%s"):format(GetShapeshiftForm() or 0, InCombatLockdown() and " (im Kampf)" or ""))
     else -- UNIT_SPELLCAST_START/SUCCEEDED: unit, castGUID, spellID (pcall: evtl. secret)
         local ok, name = pcall(SpellName, c)
         Dbg((event == "UNIT_SPELLCAST_START" and "Zauber beginnt: " or "Zauber gewirkt: ") .. tostring(ok and name or c))
@@ -504,6 +561,8 @@ local function ToggleClickDebug()
     end
     if debugOn then
         debugEv:RegisterEvent("MODIFIER_STATE_CHANGED")
+        debugEv:RegisterEvent("UI_ERROR_MESSAGE")
+        debugEv:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
         debugEv:RegisterUnitEvent("UNIT_SPELLCAST_START", "player")
         debugEv:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
     else
