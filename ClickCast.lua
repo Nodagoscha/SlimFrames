@@ -9,7 +9,7 @@
 --   Einrichten im Spickzettel (ClickSheet.lua, /slim spick): Zauber, Gegenstaende, Makros hineinziehen,
 --   Rechtsklick entfernt, Herausziehen nimmt auf den Cursor.
 --   Fest ohne Modifier (Felder ausgegraut): Links = Ziel, Rechts = Menue, Seite hinten = Autolaufen.
---   Feind-Belegungen starten immer den Autoangriff (/startattack nach dem Zauber, AttackMacro).
+--   Feind-Belegungen starten den Autoangriff (/startattack nach dem Zauber, AttackMacro; nicht bei Mal des Jaegers, NoAttack).
 --   Ins Leere (ApplyVoid): Mitte, Seite vorn/hinten, Bild auf/ab wirken auch ohne Frame unter der
 --   Maus - nur die Feind-Belegung aufs feindliche Ziel; Freund-Zauber nie.
 --   Kein Selbstzauber: Einheit ausser Reichweite = nichts passiert (autoSelfCast waehrend des Klicks aus,
@@ -243,13 +243,24 @@ local function HarmSet(form)
     return t
 end
 
--- Eigene Feind-Belegungen einzelner Formen fuer ein Feld: { {form, token}, ... }
+-- Feind-Zauber ohne Autoangriff (nur markieren, nicht angreifen); Rang 1, alle Raenge ueber den Namen
+local NO_ATTACK = { 1130 } -- Mal des Jaegers
+local function NoAttack(b)
+    if b.kind ~= "spell" then return false end
+    local name = SpellName(b.id) or b.name
+    for _, id in ipairs(NO_ATTACK) do
+        if name and name == SpellName(id) then return true end
+    end
+    return false
+end
+
+-- Eigene Feind-Belegungen einzelner Formen fuer ein Feld: { {form, token, ohneAngriff}, ... }
 local function FormOverrides(id)
     local list = {}
     for i = 1, numForms do
         local b = CDB.forms[i] and CDB.forms[i][id]
         local t = b and b.kind ~= "macro" and Token(b)
-        if t then list[#list + 1] = { i, t } end
+        if t then list[#list + 1] = { i, t, NoAttack(b) } end
     end
     return list
 end
@@ -262,16 +273,19 @@ local function AnyHarm(id)
 end
 
 -- Feind-Makrotext: erst der Zauber, dann Autoangriff (davor verzoegerte er z. B. Mal des Jaegers).
--- list = { {Bedingung, Token}, ... }; /startattack mit denselben Bedingungen, damit eine Form
--- ohne Belegung auch keinen Angriff startet. nil = nichts belegt
+-- list = { {Bedingung, Token, ohneAngriff}, ... }; /startattack mit denselben Bedingungen, damit
+-- eine Form ohne Belegung auch keinen Angriff startet; Eintraege mit ohneAngriff (NoAttack) fehlen
+-- dort. nil = nichts belegt
 local function AttackMacro(list)
     if #list == 0 then return nil end
     local conds, parts = {}, {}
     for i, e in ipairs(list) do
-        conds[i] = "[" .. e[1] .. "]"
+        if not e[3] then conds[#conds + 1] = "[" .. e[1] .. "]" end
         parts[i] = "[" .. e[1] .. "] " .. e[2]
     end
-    return "/use " .. table.concat(parts, "; ") .. "\n/startattack " .. table.concat(conds, "; ")
+    local text = "/use " .. table.concat(parts, "; ")
+    if #conds > 0 then text = text .. "\n/startattack " .. table.concat(conds, "; ") end
+    return text
 end
 
 -- Bedingung fuer die Normalgestalt: [noform], sobald der Charakter Formen hat (keine Vererbung
@@ -289,9 +303,9 @@ local function HarmSlot(id)
     local ov = FormOverrides(id)
     if #ov == 0 and def and def.kind == "macro" then return def end
     local list = {}
-    for _, o in ipairs(ov) do list[#list + 1] = { "@mouseover,harm,nodead,form:" .. o[1], o[2] } end
+    for _, o in ipairs(ov) do list[#list + 1] = { "@mouseover,harm,nodead,form:" .. o[1], o[2], o[3] } end
     local t = def and def.kind ~= "macro" and Token(def)
-    if t then list[#list + 1] = { NoForm("@mouseover,harm,nodead"), t } end
+    if t then list[#list + 1] = { NoForm("@mouseover,harm,nodead"), t, NoAttack(def) } end
     local text = AttackMacro(list)
     return text and { kind = "macrotext", text = text }
 end
@@ -336,9 +350,9 @@ end
 local function VoidAction(harm, ov)
     if #ov == 0 and harm and harm.kind == "macro" then return "macro", harm.name end -- Makro zielt selbst
     local list = {}
-    for _, o in ipairs(ov) do list[#list + 1] = { "@target,harm,nodead,form:" .. o[1], o[2] } end
+    for _, o in ipairs(ov) do list[#list + 1] = { "@target,harm,nodead,form:" .. o[1], o[2], o[3] } end
     local h = harm and harm.kind ~= "macro" and Token(harm)
-    if h then list[#list + 1] = { NoForm("@target,harm,nodead"), h } end
+    if h then list[#list + 1] = { NoForm("@target,harm,nodead"), h, NoAttack(harm) } end
     local text = AttackMacro(list)
     if text then return "macrotext", text end
 end
