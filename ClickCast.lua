@@ -1,7 +1,8 @@
 -- SlimFrames: eigenes Klick-Casting auf Player, Ziel und Gruppe (party0-4)
 --   Zwei Belegungen: Freund und Feind (angreifbare Einheit; Blizzards "harmbutton" lenkt
 --   jede Taste dann auf die Feind-Attribute um, auch im Kampf). Feind zusaetzlich je
---   Form/Haltung (Baer, Katze, Kampfhaltung, Verstohlenheit ...): Makrotext mit [form:n].
+--   Form/Haltung (Baer, Katze, Kampfhaltung, Verstohlenheit ...): Makrotext mit [form:n], die
+--   Normalgestalt mit [noform]. Keine Vererbung: in einer Form gilt nur, was dort belegt ist.
 --   Bindungen je Charakter (SlimFramesCharDB): Modifier (ohne/Shift/Strg/Alt) x Taste
 --   (Links, Rechts, Oben vorn/hinten = Bild auf/ab, Seite vorn/hinten = Maustaste 5/4, Mitte).
 --   Bild auf/ab auf einem Frame: Override-Bindings beim Ueberfahren (Secure-Wrapper, auch im Kampf).
@@ -61,7 +62,7 @@ local KEYS = {
 local KINDS = { "spell", "item", "macro", "macrotext" } -- Attribute, die eine Bindung setzen kann
 
 local CDB      -- SlimFramesCharDB: { bind = { [prefix .. key] = {kind, id, name} },
-               --   forms = { [0] = Feind-Grundbelegung, [n] = Feind in Form n }, pos }
+               --   forms = { [0] = Feind in Normalgestalt, [n] = Feind in Form n }, Spickzettel: sheet* }
 local header   -- SecureHandler fuer die Enter/Leave-Wrapper
 local pending  -- Anwenden im Kampf verschoben
 local void     -- unsichtbarer Secure-Button fuer Klicks ins Leere
@@ -235,7 +236,7 @@ local function Token(b)
     return name
 end
 
--- Feind-Belegung einer Form (0 = Grundbelegung fuer alle Formen)
+-- Feind-Belegung einer Form (0 = Normalgestalt)
 local function HarmSet(form)
     local t = CDB.forms[form]
     if not t then t = {}; CDB.forms[form] = t end
@@ -273,9 +274,16 @@ local function AttackMacro(list)
     return "/startattack " .. table.concat(conds, "; ") .. "\n/use " .. table.concat(parts, "; ")
 end
 
--- Feind-Feld auf dem Frame: immer Makrotext mit /startattack; eigene Form-Belegungen ueber
--- [form:n], Formen ohne eigene Belegung (und "keine Form") fallen auf die Grundbelegung zurueck.
--- Makros laufen unveraendert (nur ohne Form-Belegung, kein Autoangriff)
+-- Bedingung fuer die Normalgestalt: [noform], sobald der Charakter Formen hat (keine Vererbung
+-- in die Formen); ohne Formen gilt sie immer
+local function NoForm(cond)
+    return numForms > 0 and (cond .. ",noform") or cond
+end
+
+-- Feind-Feld auf dem Frame: immer Makrotext mit /startattack; Form-Belegungen ueber [form:n],
+-- die Normalgestalt ueber [noform]. Eine Form ohne eigene Belegung tut nichts.
+-- Ausnahme Makros: laufen unveraendert (nur ohne Form-Belegung, kein Autoangriff) und lassen sich
+-- nicht auf eine Form beschraenken - ein Makro in der Normalgestalt wirkt deshalb in jeder Form
 local function HarmSlot(id)
     local def = CDB.forms[0][id]
     local ov = FormOverrides(id)
@@ -283,7 +291,7 @@ local function HarmSlot(id)
     local list = {}
     for _, o in ipairs(ov) do list[#list + 1] = { "@mouseover,harm,nodead,form:" .. o[1], o[2] } end
     local t = def and def.kind ~= "macro" and Token(def)
-    if t then list[#list + 1] = { "@mouseover,harm,nodead", t } end
+    if t then list[#list + 1] = { NoForm("@mouseover,harm,nodead"), t } end
     local text = AttackMacro(list)
     return text and { kind = "macrotext", text = text }
 end
@@ -320,7 +328,7 @@ end
 -- Ins Leere (Maus ueber keinem Frame): Mitte, Seite vorn/hinten, Bild auf/ab loesen nur die
 -- Feind-Belegung aus - auf ein feindliches Ziel, mit Autoangriff (AttackMacro). Freund-Zauber
 -- wirken ins Leere nie (kein Ziel oder freundliches Ziel = nichts). Feind je Form wie auf den
--- Frames ([form:n], sonst Grundbelegung).
+-- Frames ([form:n], Normalgestalt [noform]).
 -- Nur Kombinationen (Modifier + Taste) mit Feind-Belegung werden belegt. Ueber einem Frame gewinnt
 -- dessen eigene Bindung (Mausklick geht an den Frame, Bild auf/ab ueber die Hover-Bindung mit Vorrang).
 ------------------------------------------------------------------------
@@ -330,7 +338,7 @@ local function VoidAction(harm, ov)
     local list = {}
     for _, o in ipairs(ov) do list[#list + 1] = { "@target,harm,nodead,form:" .. o[1], o[2] } end
     local h = harm and harm.kind ~= "macro" and Token(harm)
-    if h then list[#list + 1] = { "@target,harm,nodead", h } end
+    if h then list[#list + 1] = { NoForm("@target,harm,nodead"), h } end
     local text = AttackMacro(list)
     if text then return "macrotext", text end
 end
@@ -405,7 +413,7 @@ end
 ------------------------------------------------------------------------
 -- Belegen (fuer den Spickzettel, ClickSheet.lua)
 ------------------------------------------------------------------------
--- Belegung eines Felds setzen/leeren (b = nil); harm: Feind in form (0 = alle Formen).
+-- Belegung eines Felds setzen/leeren (b = nil); harm: Feind in form (0 = Normalgestalt).
 -- Im Kampf gesperrt
 local function SetClickBinding(harm, form, id, b)
     if not NotInCombat() then return false end
@@ -509,7 +517,7 @@ local function SetupClickCast()
     SlimFramesCharDB = SlimFramesCharDB or {}
     CDB = SlimFramesCharDB
     CDB.bind = CDB.bind or {} -- Freund (und alles, was weder Freund noch Feind ist)
-    -- Feind (angreifbare Einheit): [0] = alle Formen, [n] = Form n; alte Feind-Tabelle uebernehmen
+    -- Feind (angreifbare Einheit): [0] = Normalgestalt, [n] = Form n; alte Feind-Tabelle uebernehmen
     CDB.forms = CDB.forms or { [0] = CDB.harm or {} }
     CDB.forms[0] = CDB.forms[0] or {}
     CDB.harm = nil

@@ -1,8 +1,7 @@
 -- SlimFrames: Start und globale Events, /slim
 --   ADDON_LOADED: gespeicherte Einstellungen laden; PLAYER_LOGIN: Frames bauen.
 --   Danach: Kampf an/aus, Ziel, Erholung, Gruppe/Leiter, PvP-Flag.
---   /slim = Fenster, /slim test = Testmodus, /slim spick = Spickzettel dazu,
---   /slim tausch = Spickzettel Freund/Feind tauschen, /slim reset = Positionen zuruecksetzen
+--   /slim = Fenster, /slim test = Testmodus, /slim spick = Spickzettel dazu, /slim reset = Positionen zuruecksetzen
 
 local ADDON, ns = ...
 local S = ns.state
@@ -17,7 +16,7 @@ local CreateHots = ns.CreateHots -- Hots.lua
 local ResetAllPositions = ns.ResetAllPositions -- Mover.lua
 local CreateUnitFrame, EndModes, HideBlizzard, SetTestMode, Update = ns.CreateUnitFrame, ns.EndModes, ns.HideBlizzard, ns.SetTestMode, ns.Update -- UnitFrame.lua
 local SetupClickCast, ToggleClickDebug = ns.SetupClickCast, ns.ToggleClickDebug -- ClickCast.lua
-local IsClickSheetHarmLeft, SetClickSheetHarmLeft, SetupClickSheet, ToggleClickSheet = ns.IsClickSheetHarmLeft, ns.SetClickSheetHarmLeft, ns.SetupClickSheet, ns.ToggleClickSheet -- ClickSheet.lua
+local SetupClickSheet, ToggleClickSheet = ns.SetupClickSheet, ns.ToggleClickSheet -- ClickSheet.lua
 local SetupHealMark = ns.SetupHealMark -- HealMark.lua
 local BuildPanel, RefreshPanel, TogglePanel = ns.BuildPanel, ns.RefreshPanel, ns.TogglePanel -- Config.lua
 
@@ -118,10 +117,6 @@ SlashCmdList["SLIMFRAMES"] = function(msg)
     elseif msg == "spick" then
         ToggleClickSheet()
         RefreshPanel() -- Haken "Spickzettel" im Fenster
-    elseif msg == "tausch" then
-        SetClickSheetHarmLeft(not IsClickSheetHarmLeft())
-        RefreshPanel() -- Haken "Spickzettel: Feind links" im Fenster
-        print("|cffffd200SlimFrames:|r Spickzettel: " .. (IsClickSheetHarmLeft() and "Feind links." or "Freund links."))
     elseif msg == "clickdebug" then
         ToggleClickDebug()
     elseif msg == "test" then

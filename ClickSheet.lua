@@ -1,28 +1,28 @@
 -- SlimFrames: Spickzettel der Klick-Zauber (/slim spick)
---   Kleines, verschiebbares Fenster: Zeile je Taste (vorerst nur Oben vorn/hinten, Seite vorn: SHOWN), Spalte je Modifier, zwei Bloecke
---   Freund und Feind (Feind in der aktuellen Form: eigene Form-Belegung, sonst "Alle").
+--   Zwei kleine, getrennt verschiebbare Fenster: Freund und Feind (Feind in der aktuellen Form;
+--   in einer Form gilt nur, was dort belegt ist). Je Fenster Zeile je Taste (vorerst nur Oben
+--   vorn/hinten, Seite vorn: SHOWN), Spalte je Modifier.
 --   Feste Felder als Buchstabe (Z = Ziel, M = Menue, A = Autolaufen), die Spalte des gehaltenen
---   Modifiers ist hervorgehoben. Felder wie auf der Aktionsleiste (RefreshUsable/RefreshCooldowns/
---   RefreshActive/RefreshRange): grau = nicht nutzbar, blau = zu wenig Mana, rot = Feind-Feld ausser
---   Reichweite des Ziels, Abklingzeit inkl. GCD, gelber Rahmen solange aktiv (Autoangriff, Form,
---   vorgemerkter Zauber), Anzahl bei Gegenstaenden. Makros zaehlen als ihr Zauber/Gegenstand.
+--   Modifiers bekommt einen goldenen Rahmen. Felder wie auf der Aktionsleiste (RefreshUsable/
+--   RefreshCooldowns/RefreshActive/RefreshRange): grau = nicht nutzbar, blau = zu wenig Mana,
+--   rot = Feind-Feld ausser Reichweite des Ziels, Abklingzeit inkl. GCD, gelber Rahmen solange
+--   aktiv (Autoangriff, Form, vorgemerkter Zauber), Anzahl bei Gegenstaenden. Makros zaehlen als
+--   ihr Zauber/Gegenstand.
 --   Belegen: hineinziehen oder mit Zauber am Cursor anklicken = belegen (tauscht),
 --   herausziehen = aufnehmen, Rechtsklick = leeren. Feind-Felder schreiben in die aktuelle Form
---   (Normalgestalt = "Alle"); geerbte Felder aus "Alle" werden in einer Form nicht geleert.
---   Symbol ueberfahren zeigt den Tooltip, Ziehen am Hintergrund verschiebt.
---   Sichtbarkeit und Position je Charakter (SlimFramesCharDB: sheet, sheetPos).
+--   (0 = Normalgestalt). Symbol ueberfahren zeigt den Tooltip, Ziehen am Hintergrund verschiebt.
+--   Sichtbarkeit und Positionen je Charakter (SlimFramesCharDB: sheet, sheetPos, sheetHarmPos).
 --   Fixiert (SlimFramesCharDB: sheetLocked): nur Icons und goldener Spaltenrahmen, kein Hintergrund,
 --   keine Beschriftung, nicht verschiebbar (der Hintergrund klickt durch). Wie Bartender fixiert:
 --   herausziehen nur mit Shift, hineinziehen geht immer, Rechtsklick leert nicht; Tooltip bleibt.
 --   SetupClickSheet() nach SetupClickCast, ToggleClickSheet() (/slim spick),
 --   IsClickSheetShown/SetClickSheetShown, IsClickSheetLocked/SetClickSheetLocked,
---   IsClickSheetHarmLeft/SetClickSheetHarmLeft (Feind-Block links, sheetHarmLeft),
 --   GetClickSheetScale/SetClickSheetScale (Icongroesse als Faktor; Optionen, Config.lua),
 --   RefreshClickSheet() ruft ClickCast.lua nach jeder Aenderung (ueber ns, wird spaeter geladen)
 --
 -- Inhalt: Hilfen (Label, FormName) - Felder (Locked, SlotOnEnter, Belegen: Target/Drop/Take/Clear, Chrome, CreateSlot) - Zustand wie Aktionsleiste
 --   (Resolve, UsableRaw, RefreshUsable, RefreshCooldowns, RefreshActive, RefreshRange, RefreshCounts) - Refresh -
---   Layout (Groesse/Lage nach ICON), Build (Aufbau, Ereignisse nur solange sichtbar) - Toggle/Setup/Optionen (ApplyLock, Scale)
+--   Layout (Groesse/Lage nach ICON), Build (Hub fuer Ereignisse + zwei Fenster) - Toggle/Setup/Optionen (ApplyLock, Scale)
 
 local ADDON, ns = ...
 local FLAT, FONT = ns.FLAT, ns.FONT -- Core.lua
@@ -46,14 +46,16 @@ end
 local ICON_BASE, GAP = 36, 2
 local ICON = ICON_BASE -- aktuelle Feldgroesse = ICON_BASE * Faktor (SlimFramesCharDB: sheetScale)
 local ROW_W = 70        -- Breite der Tastennamen
-local BLOCK_GAP = 10    -- Abstand zwischen Freund und Feind
 local TOP = -32         -- erste Zeile unter Titel und Modifier-Namen
 local MOD_SHORT = { "-", "Sh", "Strg", "Alt" } -- Spaltenkoepfe, Reihenfolge wie MODS
 local SHORT = { ["1"] = "Z", ["2"] = "M", ["4"] = "A" } -- feste Felder: Ziel, Menue, Autolaufen
 
 local RANGE_INTERVAL = 0.2 -- Sekunden zwischen Reichweiten-Pruefungen
 
+-- sheet: unsichtbarer Hub (Ereignisse, Sichtbarkeit beider Fenster) mit
+--   sheet.wins[0] = Freund, sheet.wins[1] = Feind; sheet.slots/.chrome ueber beide Fenster
 local sheet
+local WIN_POS = { [0] = "sheetPos", [1] = "sheetHarmPos" } -- gespeicherte Position je Fenster
 
 ------------------------------------------------------------------------
 -- Hilfen
@@ -91,13 +93,9 @@ local function SlotOnEnter(self)
     else GameTooltip:SetText("frei", 0.6, 0.6, 0.6) end
     local form = FormName()
     GameTooltip:AddLine(self.mod.label .. " + " .. self.k.label .. (not self.harm and " (Freund)"
-        or form and (" (Feind in " .. form .. ")") or " (Feind, alle Formen)"), 0.6, 0.6, 0.6)
+        or form and (" (Feind in " .. form .. ")") or " (Feind, Normalgestalt)"), 0.6, 0.6, 0.6)
     local void = self.harm and VoidHint(self.mod, self.k, self.id)
     if void then GameTooltip:AddLine(void, 1, 0.82, 0) end
-    if self.inherited then
-        GameTooltip:AddLine("Geerbt aus \"Alle\" - hineinziehen belegt nur diese Form,", 0.6, 0.6, 0.6)
-        GameTooltip:AddLine("leeren in Normalgestalt", 0.6, 0.6, 0.6)
-    end
     if not IsReserved(self.mod, self.k) then
         if Locked() then
             GameTooltip:AddLine("Fixiert: hineinziehen = belegen, Shift + herausziehen = aufnehmen", 0.6, 0.6, 0.6)
@@ -108,43 +106,36 @@ local function SlotOnEnter(self)
     GameTooltip:Show()
 end
 
--- Wohin schreibt ein Feld? Freund: Grundbelegung; Feind: aktuelle Form (Normalgestalt = "Alle")
+-- Wohin schreibt ein Feld? Freund: Grundbelegung; Feind: aktuelle Form (0 = Normalgestalt)
 local function Target(s)
     return s.harm, GetShapeshiftForm() or 0, s.id
-end
-
--- Eigene Belegung des Felds (nicht die geerbte aus "Alle")
-local function Own(s)
-    return not s.inherited and s.b or nil
 end
 
 local function Drop(s)
     if IsReserved(s.mod, s.k) then return end
     local harm, form, id = Target(s)
-    DropCursor(harm, form, id, Own(s)) -- tauscht wie auf der Aktionsleiste
+    DropCursor(harm, form, id, s.b) -- tauscht wie auf der Aktionsleiste
 end
 
--- Herausziehen: eigene Belegung aufnehmen und leeren; geerbte nur aufnehmen (Kopie)
--- Fixiert nur mit Shift (wie Bartender)
+-- Herausziehen: Belegung aufnehmen und leeren; fixiert nur mit Shift (wie Bartender)
 local function Take(s)
     if IsReserved(s.mod, s.k) or not s.b then return end
     if Locked() and not IsShiftKeyDown() then return end
     local b = s.b
-    if s.inherited then PickupBinding(b) return end
     local harm, form, id = Target(s)
     if SetClickBinding(harm, form, id, nil) then PickupBinding(b) end
 end
 
 local function Clear(s)
-    if Locked() or IsReserved(s.mod, s.k) or not Own(s) then return end
+    if Locked() or IsReserved(s.mod, s.k) or not s.b then return end
     SetClickBinding(Target(s)) -- ohne Bindung = leeren
 end
 
-local function StartMove() sheet:StartMoving() end
-local function StopMove()
-    sheet:StopMovingOrSizing()
-    local p, _, rp, x, y = sheet:GetPoint()
-    ClickDB().sheetPos = { p, rp, x, y }
+local function StartMove(win) win:StartMoving() end
+local function StopMove(win)
+    win:StopMovingOrSizing()
+    local p, _, rp, x, y = win:GetPoint()
+    ClickDB()[WIN_POS[win.block]] = { p, rp, x, y }
 end
 
 -- Teil, der im fixierten Zettel verschwindet (Beschriftung, Feld-Hintergrund)
@@ -153,8 +144,8 @@ local function Chrome(region)
     return region
 end
 
-local function CreateSlot(mod, k, harm)
-    local s = CreateFrame("Frame", nil, sheet)
+local function CreateSlot(win, mod, k, harm)
+    local s = CreateFrame("Frame", nil, win)
     s.mod, s.k, s.harm, s.id = mod, k, harm, SlotId(mod, k)
     local bg = Chrome(s:CreateTexture(nil, "BACKGROUND"))
     bg:SetAllPoints()
@@ -340,35 +331,33 @@ end
 local function RefreshClickSheet()
     if not sheet or not sheet:IsShown() then return end
     local db = ClickDB()
-    -- Feind: eigene Belegung der aktuellen Form, sonst die aus "Alle" (geerbt)
+    -- Feind: nur die Belegung der aktuellen Form (keine Vererbung aus der Normalgestalt)
     local formSet = db.forms[GetShapeshiftForm() or 0]
     for _, s in ipairs(sheet.slots) do
-        local b, inherited
+        local b
         if IsReserved(s.mod, s.k) then
             b = nil
         elseif not s.harm then
             b = db.bind[s.id]
         else
             b = formSet and formSet[s.id]
-            if not b then
-                b = db.forms[0][s.id]
-                inherited = b ~= nil and formSet ~= db.forms[0]
-            end
         end
-        s.b, s.inherited = b, inherited or false
+        s.b = b
         s.kind, s.rid = Resolve(b)
         local icon = BindingIcon(b)
         s.icon:SetTexture(icon or nil)
         s.icon:SetShown(icon ~= nil)
     end
     local form = FormName()
-    sheet.harmTitle:SetText(form and ("Feind: " .. form) or "Feind")
+    sheet.wins[1].title:SetText(form and ("Feind: " .. form) or "Feind")
     -- gehaltener Modifier (Alt vor Strg vor Shift)
     local held = IsAltKeyDown() and 4 or IsControlKeyDown() and 3 or IsShiftKeyDown() and 2 or 1
-    for c, col in ipairs(sheet.cols) do
-        local on = c == held
-        for _, t in ipairs(col.bg) do t:SetAlpha(on and 1 or 0) end
-        for _, fs in ipairs(col.labels) do fs:SetTextColor(on and 1 or 0.6, on and 0.82 or 0.6, on and 0 or 0.6) end
+    for block = 0, 1 do
+        for c, col in ipairs(sheet.wins[block].cols) do
+            local on = c == held
+            col.frame:SetAlpha(on and 1 or 0)
+            col.label:SetTextColor(on and 1 or 0.6, on and 0.82 or 0.6, on and 0 or 0.6)
+        end
     end
     RefreshRange()
     RefreshUsable()
@@ -380,100 +369,97 @@ end
 ------------------------------------------------------------------------
 -- Build
 ------------------------------------------------------------------------
--- Feind-Block links statt rechts? (SlimFramesCharDB: sheetHarmLeft)
-local function HarmLeft()
-    local db = ClickDB()
-    return db ~= nil and db.sheetHarmLeft == true
-end
-
--- x einer Spalte; block 0 = Freund, 1 = Feind (bei "Feind links" getauscht)
-local function ColX(block, c)
-    if HarmLeft() then block = 1 - block end
-    return 6 + ROW_W + block * (#MODS * (ICON + GAP) + BLOCK_GAP) + (c - 1) * (ICON + GAP)
+-- x einer Spalte im Fenster
+local function ColX(c)
+    return 6 + ROW_W + (c - 1) * (ICON + GAP)
 end
 
 -- Groesse und Lage aller Teile nach ICON (beim Aufbau und wenn sich der Faktor aendert)
 local function Layout()
-    sheet:SetSize(math.max(ColX(0, #MODS), ColX(1, #MODS)) + ICON + 6, -TOP + #ROWS * ICON + 6)
-    sheet.friendTitle:ClearAllPoints()
-    sheet.harmTitle:ClearAllPoints()
-    sheet.friendTitle:SetPoint("TOPLEFT", ColX(0, 1), -4)
-    sheet.harmTitle:SetPoint("TOPLEFT", ColX(1, 1), -4)
-    for c, col in ipairs(sheet.cols) do
-        for block = 0, 1 do
-            local x = ColX(block, c)
-            local fs, bg = col.labels[block + 1], col.bg[block + 1]
-            fs:ClearAllPoints()
-            fs:SetPoint("BOTTOM", sheet, "TOPLEFT", x + ICON / 2, TOP - 2)
+    for block = 0, 1 do
+        local win = sheet.wins[block]
+        win:SetSize(ColX(#MODS) + ICON + 6, -TOP + #ROWS * ICON + 6)
+        win.title:ClearAllPoints()
+        win.title:SetPoint("TOPLEFT", ColX(1), -4)
+        for c, col in ipairs(win.cols) do
+            local x = ColX(c)
+            col.label:ClearAllPoints()
+            col.label:SetPoint("BOTTOM", win, "TOPLEFT", x + ICON / 2, TOP - 2)
             -- Rahmen 1 px ausserhalb der Spalte
-            bg:ClearAllPoints()
-            bg:SetPoint("TOPLEFT", x - 1, TOP + 1)
-            bg:SetSize(ICON + 2, #ROWS * ICON + 2)
+            col.frame:ClearAllPoints()
+            col.frame:SetPoint("TOPLEFT", x - 1, TOP + 1)
+            col.frame:SetSize(ICON + 2, #ROWS * ICON + 2)
         end
-    end
-    for r, fs in ipairs(sheet.rowLabels) do
-        fs:ClearAllPoints()
-        fs:SetPoint("LEFT", sheet, "TOPLEFT", 6, TOP - (r - 1) * ICON - ICON / 2)
+        for r, fs in ipairs(win.rowLabels) do
+            fs:ClearAllPoints()
+            fs:SetPoint("LEFT", win, "TOPLEFT", 6, TOP - (r - 1) * ICON - ICON / 2)
+        end
     end
     for _, s in ipairs(sheet.slots) do
         s:SetSize(ICON, ICON)
         s:ClearAllPoints()
-        s:SetPoint("TOPLEFT", ColX(s.block, s.col), TOP - (s.row - 1) * ICON)
+        s:SetPoint("TOPLEFT", ColX(s.col), TOP - (s.row - 1) * ICON)
     end
 end
 
-local function Build()
-    sheet = CreateFrame("Frame", "SlimFrames_ClickSheet", UIParent, "BackdropTemplate")
-    sheet:SetBackdrop({ bgFile = FLAT, edgeFile = FLAT, edgeSize = 1 })
-    sheet:SetBackdropColor(0.05, 0.05, 0.07, 0.85)
-    sheet:SetBackdropBorderColor(0, 0, 0, 1)
-    sheet:SetMovable(true); sheet:EnableMouse(true); sheet:SetClampedToScreen(true)
-    sheet:RegisterForDrag("LeftButton")
-    sheet:SetScript("OnDragStart", StartMove)
-    sheet:SetScript("OnDragStop", StopMove)
-    sheet.chrome = {}
-    local pos = ClickDB().sheetPos
-    if pos then sheet:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4]) else sheet:SetPoint("LEFT", 20, 0) end
+-- Goldener Rahmen aus vier 1-px-Kanten (keine Flaeche: leere Felder bleiben leer)
+local function GoldFrame(parent)
+    local f = CreateFrame("Frame", nil, parent)
+    for _, e in ipairs({ { "TOPLEFT", "TOPRIGHT", "h" }, { "BOTTOMLEFT", "BOTTOMRIGHT", "h" },
+                         { "TOPLEFT", "BOTTOMLEFT", "w" }, { "TOPRIGHT", "BOTTOMRIGHT", "w" } }) do
+        local t = f:CreateTexture(nil, "OVERLAY")
+        t:SetColorTexture(1, 0.82, 0, 0.9)
+        t:SetPoint(e[1]); t:SetPoint(e[2])
+        if e[3] == "h" then t:SetHeight(1) else t:SetWidth(1) end
+    end
+    f:SetAlpha(0)
+    return f
+end
 
-    -- Titel je Block
-    sheet.friendTitle = Chrome(Label(sheet, "Freund", 10))
-    sheet.friendTitle:SetTextColor(0.4, 1, 0.4)
-    sheet.harmTitle = Chrome(Label(sheet, "Feind", 10))
-    sheet.harmTitle:SetTextColor(1, 0.35, 0.35)
+-- Ein Fenster: block 0 = Freund, 1 = Feind. Ohne gespeicherte Position steht Feind rechts neben Freund.
+local function BuildWindow(block)
+    local win = CreateFrame("Frame", block == 0 and "SlimFrames_ClickSheet" or "SlimFrames_ClickSheetHarm",
+        sheet, "BackdropTemplate")
+    win.block = block
+    win:SetBackdrop({ bgFile = FLAT, edgeFile = FLAT, edgeSize = 1 })
+    win:SetMovable(true); win:EnableMouse(true); win:SetClampedToScreen(true)
+    win:RegisterForDrag("LeftButton")
+    win:SetScript("OnDragStart", StartMove)
+    win:SetScript("OnDragStop", StopMove)
+    local pos = ClickDB()[WIN_POS[block]]
+    if pos then win:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
+    elseif block == 0 then win:SetPoint("LEFT", UIParent, "LEFT", 20, 0)
+    else win:SetPoint("TOPLEFT", sheet.wins[0], "TOPRIGHT", 10, 0) end
 
-    -- Spalten: Kopf + Hintergrund (hervorgehoben, solange der Modifier gehalten wird)
-    sheet.cols = {}
+    win.title = Chrome(Label(win, block == 0 and "Freund" or "Feind", 10))
+    if block == 0 then win.title:SetTextColor(0.4, 1, 0.4) else win.title:SetTextColor(1, 0.35, 0.35) end
+
+    -- Spalten: Kopf + goldener Rahmen (solange der Modifier gehalten wird)
+    win.cols = {}
     for c = 1, #MODS do
-        local col = { bg = {}, labels = {} }
-        for block = 0, 1 do
-            col.labels[block + 1] = Chrome(Label(sheet, MOD_SHORT[c], 8))
-            -- goldener Rahmen aus vier 1-px-Kanten (keine Flaeche: leere Felder bleiben leer)
-            local bg = CreateFrame("Frame", nil, sheet)
-            for _, e in ipairs({ { "TOPLEFT", "TOPRIGHT", "h" }, { "BOTTOMLEFT", "BOTTOMRIGHT", "h" },
-                                 { "TOPLEFT", "BOTTOMLEFT", "w" }, { "TOPRIGHT", "BOTTOMRIGHT", "w" } }) do
-                local t = bg:CreateTexture(nil, "OVERLAY")
-                t:SetColorTexture(1, 0.82, 0, 0.9)
-                t:SetPoint(e[1]); t:SetPoint(e[2])
-                if e[3] == "h" then t:SetHeight(1) else t:SetWidth(1) end
-            end
-            bg:SetAlpha(0)
-            col.bg[block + 1] = bg
-        end
-        sheet.cols[c] = col
+        win.cols[c] = { label = Chrome(Label(win, MOD_SHORT[c], 8)), frame = GoldFrame(win) }
     end
 
-    -- Zeilen: Tastenname + Felder fuer Freund und Feind
-    sheet.slots, sheet.rowLabels = {}, {}
+    -- Zeilen: Tastenname + Felder
+    win.rowLabels = {}
     for r, k in ipairs(ROWS) do
-        sheet.rowLabels[r] = Chrome(Label(sheet, k.label, 10))
-        for block = 0, 1 do
-            for c, mod in ipairs(MODS) do
-                local s = CreateSlot(mod, k, block == 1)
-                s.block, s.col, s.row = block, c, r
-                sheet.slots[#sheet.slots + 1] = s
-            end
+        win.rowLabels[r] = Chrome(Label(win, k.label, 10))
+        for c, mod in ipairs(MODS) do
+            local s = CreateSlot(win, mod, k, block == 1)
+            s.col, s.row = c, r
+            sheet.slots[#sheet.slots + 1] = s
         end
     end
+    return win
+end
+
+local function Build()
+    -- Hub: unsichtbar, traegt die Ereignisse und blendet beide Fenster gemeinsam ein/aus
+    sheet = CreateFrame("Frame", nil, UIParent)
+    sheet:SetAllPoints(UIParent) -- gueltiges Rechteck; faengt keine Maus (EnableMouse aus)
+    sheet.chrome, sheet.slots, sheet.wins = {}, {}, {}
+    sheet.wins[0] = BuildWindow(0)
+    sheet.wins[1] = BuildWindow(1)
 
     -- Ereignisse nur, solange der Zettel sichtbar ist: FULL baut alles neu, ONLY nur einen Teil
     local FULL = { "MODIFIER_STATE_CHANGED", "UPDATE_SHAPESHIFT_FORM", "UPDATE_MACROS",
@@ -533,21 +519,18 @@ end
 local function ApplyLock()
     local locked = Locked()
     for _, r in ipairs(sheet.chrome) do r:SetShown(not locked) end
-    sheet:SetBackdropColor(0.05, 0.05, 0.07, locked and 0 or 0.85)
-    sheet:SetBackdropBorderColor(0, 0, 0, locked and 0 or 1)
-    sheet:EnableMouse(not locked) -- Felder bleiben bedienbar (Tooltip, Belegen)
+    for block = 0, 1 do
+        local win = sheet.wins[block]
+        win:SetBackdropColor(0.05, 0.05, 0.07, locked and 0 or 0.85)
+        win:SetBackdropBorderColor(0, 0, 0, locked and 0 or 1)
+        win:EnableMouse(not locked) -- Felder bleiben bedienbar (Tooltip, Belegen)
+    end
 end
 
 local function SetClickSheetLocked(locked)
     if not sheet then return end
     ClickDB().sheetLocked = locked or nil
     ApplyLock()
-end
-
-local function SetClickSheetHarmLeft(on)
-    if not sheet then return end
-    ClickDB().sheetHarmLeft = on or nil
-    Layout()
 end
 
 -- Faktor fuer die Icongroesse (0.1 .. 2)
@@ -564,6 +547,7 @@ local function SetClickSheetScale(f)
 end
 
 local function SetupClickSheet()
+    ClickDB().sheetHarmLeft = nil -- alte Option "Feind links" (jetzt zwei Fenster)
     Build()
     SetClickSheetScale(GetClickSheetScale())
     ApplyLock()
@@ -577,8 +561,6 @@ ns.IsClickSheetShown = IsClickSheetShown
 ns.SetClickSheetShown = SetClickSheetShown
 ns.IsClickSheetLocked = Locked
 ns.SetClickSheetLocked = SetClickSheetLocked
-ns.IsClickSheetHarmLeft = HarmLeft
-ns.SetClickSheetHarmLeft = SetClickSheetHarmLeft
 ns.GetClickSheetScale = GetClickSheetScale
 ns.SetClickSheetScale = SetClickSheetScale
 ns.RefreshClickSheet = RefreshClickSheet

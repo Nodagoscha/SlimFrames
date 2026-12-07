@@ -11,8 +11,8 @@ local LayoutBlockCaps = ns.LayoutBlockCaps -- Party.lua
 local ApplyAll, ApplyMirrorAll = ns.ApplyAll, ns.ApplyMirrorAll -- Layout.lua
 local CenterFrame, MoveRoot, ResetAllPositions, ResetFramePosition = ns.CenterFrame, ns.MoveRoot, ns.ResetAllPositions, ns.ResetFramePosition -- Mover.lua
 local ApplyVisibility, EndModes, NotInCombat, SetTestMode, SetUnlocked, Update = ns.ApplyVisibility, ns.EndModes, ns.NotInCombat, ns.SetTestMode, ns.SetUnlocked, ns.Update -- UnitFrame.lua
-local GetClickSheetScale, IsClickSheetHarmLeft, IsClickSheetLocked, IsClickSheetShown = ns.GetClickSheetScale, ns.IsClickSheetHarmLeft, ns.IsClickSheetLocked, ns.IsClickSheetShown -- ClickSheet.lua
-local SetClickSheetHarmLeft, SetClickSheetLocked, SetClickSheetScale, SetClickSheetShown = ns.SetClickSheetHarmLeft, ns.SetClickSheetLocked, ns.SetClickSheetScale, ns.SetClickSheetShown -- ClickSheet.lua
+local GetClickSheetScale, IsClickSheetLocked, IsClickSheetShown = ns.GetClickSheetScale, ns.IsClickSheetLocked, ns.IsClickSheetShown -- ClickSheet.lua
+local SetClickSheetLocked, SetClickSheetScale, SetClickSheetShown = ns.SetClickSheetLocked, ns.SetClickSheetScale, ns.SetClickSheetShown -- ClickSheet.lua
 
 local panel
 
@@ -46,7 +46,6 @@ local OPTIONS = {
     -- Spickzettel der Klick-Zauber (je Charakter, ClickSheet.lua)
     { label = "Spickzettel", get = IsClickSheetShown, set = SetClickSheetShown },
     { label = "Spickzettel fixieren", get = IsClickSheetLocked, set = SetClickSheetLocked },
-    { label = "Spickzettel: Feind links", get = IsClickSheetHarmLeft, set = SetClickSheetHarmLeft },
 }
 
 local function SetCapStyle(name)
