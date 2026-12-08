@@ -1,6 +1,6 @@
 -- SlimFrames: Unit Frames bauen und aktualisieren
 --   CreateUnitFrame(unit): sicherer Button mit hp/pp-Balken, Texten, Klammern, Markierungen,
---     Zauberbalken, Bedrohung (Target), Events und Mover. Lage/Groesse: Layout.lua.
+--     Zauberbalken, Bedrohung und Combopunkte (Target), Events und Mover. Lage/Groesse: Layout.lua.
 --   Update(f): alles neu (Live-Werte oder Testdaten); OnUnitEvent: nur der betroffene Teil.
 --   ApplyVisibility, SetUnlocked, SetTestMode, NotInCombat, HideBlizzard.
 
@@ -14,6 +14,7 @@ local LayoutBlockCaps = ns.LayoutBlockCaps -- Party.lua
 local CreateCastGlint, PaintThreat, SetClassIcon, UnitClassToken, UpdateCast, UpdateHealth, UpdateIdentity, UpdatePower, UpdateThreat = ns.CreateCastGlint, ns.PaintThreat, ns.SetClassIcon, ns.UnitClassToken, ns.UpdateCast, ns.UpdateHealth, ns.UpdateIdentity, ns.UpdatePower, ns.UpdateThreat -- Bars.lua
 local RefreshNativeDots = ns.RefreshNativeDots -- Dots.lua
 local HasClassBar = ns.HasClassBar -- ClassBars.lua
+local CreateComboBar, RefreshCombo = ns.CreateComboBar, ns.RefreshCombo -- ComboPoints.lua
 local RefreshHerbMark, RefreshPartyBuffs = ns.RefreshHerbMark, ns.RefreshPartyBuffs -- PartyBuffs.lua
 local RefreshHots = ns.RefreshHots -- Hots.lua
 local CreateMover = ns.CreateMover -- Mover.lua
@@ -58,6 +59,7 @@ local function UpdateTest(f)
     if f.cast then
         if d.cast then SetFraction(f.cast, d.cast); f.cast:Show() else f.cast:Hide() end
     end
+    if f.combo then RefreshCombo(f) end
     if f.buffs then RefreshPartyBuffs(f) end
     if f.herb then RefreshHerbMark(f) end
     if f.hots then RefreshHots(f) end
@@ -108,6 +110,7 @@ local function Update(f)
     if f.raidIcon then UpdateRaidIcon(f) end
     if f.leader then UpdateLeaderIcon(f) end
     if f.pvp then UpdatePvPIcon(f) end
+    if f.combo then RefreshCombo(f) end
     HideTestDots(f) -- echte Aura-Balken zeichnet der AuraContainer
     if f.dotContainer then RefreshNativeDots(f) end
     if f.buffs then RefreshPartyBuffs(f) end
@@ -292,6 +295,7 @@ local function CreateUnitFrame(key)
         f.threat:SetHeight(PP_H)
         f.threat:Hide()
         AddTopBarBg(f) -- leerer Balken, solange keine Bedrohung anliegt
+        CreateComboBar(f) -- Combopunkte unter dem Frame (Schurke/Druide)
     end
 
     RegisterEvents(f, cfg)

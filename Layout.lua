@@ -1,5 +1,5 @@
 -- SlimFrames: Spiegeln, Groesse und Position der Frames
---   ApplyMirror(f): Fuellrichtung, Texte, Klassen-Icon, Markierungen, Testbalken je nach Seite
+--   ApplyMirror(f): Fuellrichtung, Texte, Klassen-Icon, Markierungen, Testbalken, Combopunkte (PlaceCombo) je nach Seite
 --   ApplyLayout(f): Groesse, Balken-Lage/-Texturen, Position; ApplyAll: alle Frames (nicht im Kampf)
 --   CreateAuraBars(f): Aura-Balken anlegen (My-DoTs am Target, Klassenleiste am Player)
 
@@ -25,21 +25,40 @@ local function IsMirrored(f)
     return DB.mirror and OnRightHalf(f) or false
 end
 
+-- Combopunkte (ComboPoints.lua) unter dem Frame, innerhalb der Klammer-Enden: Segmente im
+-- 1-px-Rand mit 1 px Fuge; gespiegelt liegt Punkt 1 rechts
+local function PlaceCombo(f, m)
+    local c, n = f.combo, #f.combo.segs
+    c:ClearAllPoints()
+    c:SetPoint("TOPLEFT", f, "BOTTOMLEFT", CAP_INSET, -2)
+    c:SetPoint("TOPRIGHT", f, "BOTTOMRIGHT", -CAP_INSET, -2)
+    local w = (FrameWidth(f.key) - 2 * CAP_INSET - 2 - (n - 1)) / n
+    for i, s in ipairs(c.segs) do
+        s:ClearAllPoints()
+        s:SetWidth(w)
+        local x = 1 + (i - 1) * (w + 1)
+        if m then s:SetPoint("TOPRIGHT", c, "TOPRIGHT", -x, -1) else s:SetPoint("TOPLEFT", c, "TOPLEFT", x, -1) end
+    end
+end
+
 local function ApplyMirror(f)
     local m = IsMirrored(f)
     f.mirrored = m
     f.hp:SetReverseFill(m)
     f.pp:SetReverseFill(m)
     if f.threat then f.threat:SetReverseFill(m) end
+    if f.combo then PlaceCombo(f, m) end
     if f.cast then
         f.cast:SetReverseFill(m)
         if f.cast.isGlint then
             AnchorCastGlint(f, m)
         else
-            -- Zauberbalken unter dem Frame, innerhalb der Klammer-Enden
+            -- Zauberbalken unter dem Frame (bzw. unter den sichtbaren Combopunkten), innerhalb der Klammer-Enden
+            local top = f.combo and f.combo:IsShown() and f.combo or f
+            local inset = top == f and CAP_INSET or 0
             f.cast:ClearAllPoints()
-            f.cast:SetPoint("TOPLEFT", f, "BOTTOMLEFT", CAP_INSET, -2)
-            f.cast:SetPoint("TOPRIGHT", f, "BOTTOMRIGHT", -CAP_INSET, -2)
+            f.cast:SetPoint("TOPLEFT", top, "BOTTOMLEFT", inset, -2)
+            f.cast:SetPoint("TOPRIGHT", top, "BOTTOMRIGHT", -inset, -2)
         end
     end
     -- HP-Text und Name auf gegenueberliegenden Seiten, senkrecht mittig in der Kehle (f.textY)

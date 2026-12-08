@@ -15,6 +15,7 @@ Bars.lua
 Dots.lua
 Layout.lua
 ClassBars.lua
+ComboPoints.lua
 PartyBuffs.lua
 Hots.lua
 Mover.lua

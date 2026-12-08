@@ -9,7 +9,8 @@
 --   Einrichten im Spickzettel (ClickSheet.lua, /slim spick): Zauber, Gegenstaende, Makros hineinziehen,
 --   Rechtsklick entfernt, Herausziehen nimmt auf den Cursor.
 --   Fest ohne Modifier (Felder ausgegraut): Links = Ziel, Rechts = Menue, Seite hinten = Autolaufen.
---   Kein Autoangriff: Feind-Belegungen wirken nur den Zauber (HarmMacro).
+--   Autoangriff nur bei Nahkampffaehigkeiten (/startattack nach dem Zauber, MeleeSpell; wie die
+--   Aktionsleiste, auch ohne genug Wut), sonst nur der Zauber (HarmMacro).
 --   Ins Leere (ApplyVoid): Mitte, Seite vorn/hinten, Bild auf/ab wirken auch ohne Frame unter der
 --   Maus - nur die Feind-Belegung aufs feindliche Ziel; Freund-Zauber nie.
 --   Loest ein Klick ins Leere nichts aus: rote Meldung mit Grund (VoidFeedback).
@@ -24,7 +25,7 @@
 --   Tabellen    CLICK_FRAMES, MODS (Spalten), KEYS (Zeilen), Datei-Locals (CDB, header, void ...)
 --   Daten       SlotId, RESERVED/IsReserved, SpellSubtext/SetSpellTooltip, Cursor <-> Bindung (CursorBinding, PickupBinding)
 --   Secure      EnterSnippet/WrapFrames (Hover-Bindung Bild auf/ab), Attributnamen (Suffix, AttrNames),
---               SetSlot, Feind je Form (Token, HarmSet, SelfSpell, FormOverrides, AnyHarm, Entry, HarmMacro, NoForm, HarmList, HarmSlot), ApplySet
+--               SetSlot, Feind je Form (Token, HarmSet, SelfSpell, FormOverrides, AnyHarm, MeleeSpell, Entry, HarmMacro, NoForm, HarmList, HarmSlot), ApplySet
 --   Ins Leere   VoidAction (Makrotext, nur Feind), VoidFeedback (Meldung ohne Treffer), ApplyVoid; danach ApplyBindings (alles anwenden, Kampf -> pending)
 --   Belegen     SetClickBinding, DropCursor, VoidHint (fuer den Spickzettel)
 --   Diagnose    /slim clickdebug: PreClick-Hook (DebugResolve: Form, Feind-Umlenkung, was das Makro waehlt),
@@ -274,18 +275,42 @@ local function AnyHarm(id)
     return false
 end
 
--- Eintrag fuer HarmMacro: unit = "@mouseover"/"@target", form = "form:n", "noform" oder "".
--- Bedingung fuer /use: feindliche Einheit + Form; Zauber ohne Reichweite nur die Form (SelfSpell)
-local function Entry(unit, form, b, t)
-    local foe = unit .. ",harm,nodead" .. (form ~= "" and ("," .. form) or "")
-    return "[" .. (SelfSpell(b) and form or foe) .. "] " .. t
+-- Nahkampffaehigkeit (Zermalmen, Klaue, Heldenhafter Stoss ...): Reichweite hoechstens 5 m.
+-- Die Aktionsleiste startet bei ihnen den Autoangriff schon beim Druecken, auch ohne genug Wut;
+-- ein Makro mit /use nicht -> dafuer /startattack (HarmMacro). Fernkampf (Gezielter Schuss,
+-- Mal des Jaegers, Zorn ...) und Zauber ohne Reichweite nie.
+local function MeleeSpell(b)
+    if b.kind ~= "spell" or SelfSpell(b) then return false end
+    local ok, maxRange
+    if C_Spell and C_Spell.GetSpellInfo then
+        ok, maxRange = pcall(function() return C_Spell.GetSpellInfo(b.id).maxRange end)
+    elseif GetSpellInfo then
+        ok, maxRange = pcall(function() return (select(6, GetSpellInfo(b.id))) end)
+    end
+    return ok and type(maxRange) == "number" and maxRange <= 5
 end
 
--- Feind-Makrotext: eine /use-Zeile, ohne Autoangriff (der startete z. B. den Automatischen
--- Schuss vor dem Gezielten Schuss). list = { Entry, ... }; nil = nichts belegt
+-- Eintrag fuer HarmMacro: unit = "@mouseover"/"@target", form = "form:n", "noform" oder "".
+-- use: /use-Teil mit Bedingung (feindliche Einheit + Form; Zauber ohne Reichweite nur die Form,
+-- SelfSpell); attack: Bedingung fuer /startattack, nur bei Nahkampffaehigkeiten (MeleeSpell)
+local function Entry(unit, form, b, t)
+    local foe = unit .. ",harm,nodead" .. (form ~= "" and ("," .. form) or "")
+    return { use = "[" .. (SelfSpell(b) and form or foe) .. "] " .. t,
+             attack = MeleeSpell(b) and ("[" .. foe .. "]") or nil }
+end
+
+-- Feind-Makrotext: /use, danach /startattack fuer die Nahkampffaehigkeiten (je Eintrag mit seiner
+-- Form, damit eine andere Form keinen Angriff startet). list = { Entry, ... }; nil = nichts belegt
 local function HarmMacro(list)
     if #list == 0 then return nil end
-    return "/use " .. table.concat(list, "; ")
+    local uses, attacks = {}, {}
+    for i, e in ipairs(list) do
+        uses[i] = e.use
+        if e.attack then attacks[#attacks + 1] = e.attack end
+    end
+    local text = "/use " .. table.concat(uses, "; ")
+    if #attacks > 0 then text = text .. "\n/startattack " .. table.concat(attacks, "; ") end
+    return text
 end
 
 -- Bedingung fuer die Normalgestalt: noform, sobald der Charakter Formen hat (keine Vererbung
@@ -503,7 +528,7 @@ local function DebugResolve(self, button)
         local mt = SecureButton_GetModifiedAttribute(self, "macrotext", b)
         for line in (mt or ""):gmatch("[^\n]+") do
             local cmd, rest = line:match("^(/%S+)%s*(.*)$")
-            if cmd == "/use" then
+            if cmd == "/use" or cmd == "/startattack" then
                 local action, target = SecureCmdOptionParse(rest)
                 out = out .. (" | %s -> %s%s"):format(cmd, action == nil and "nichts" or (action == "" and "ja" or action),
                     target and (" @" .. target) or "")
