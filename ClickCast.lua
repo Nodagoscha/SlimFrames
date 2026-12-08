@@ -9,9 +9,10 @@
 --   Einrichten im Spickzettel (ClickSheet.lua, /slim spick): Zauber, Gegenstaende, Makros hineinziehen,
 --   Rechtsklick entfernt, Herausziehen nimmt auf den Cursor.
 --   Fest ohne Modifier (Felder ausgegraut): Links = Ziel, Rechts = Menue, Seite hinten = Autolaufen.
---   Feind-Belegungen starten den Autoangriff (/startattack nach dem Zauber, AttackMacro; nicht bei Mal des Jaegers, NoAttack).
+--   Kein Autoangriff: Feind-Belegungen wirken nur den Zauber (HarmMacro).
 --   Ins Leere (ApplyVoid): Mitte, Seite vorn/hinten, Bild auf/ab wirken auch ohne Frame unter der
 --   Maus - nur die Feind-Belegung aufs feindliche Ziel; Freund-Zauber nie.
+--   Loest ein Klick ins Leere nichts aus: rote Meldung mit Grund (VoidFeedback).
 --   Feind-Zauber ohne Reichweite (Wutanfall, Tigerfuror ...) wirken auch ohne Gegner/Ziel (SelfSpell).
 --   Kein Selbstzauber: Einheit ausser Reichweite = nichts passiert (autoSelfCast waehrend des Klicks aus,
 --   Freund-Zauber als Makrotext mit /stopspelltarget gegen den Zauber am Mauszeiger, FriendSlot).
@@ -23,8 +24,8 @@
 --   Tabellen    CLICK_FRAMES, MODS (Spalten), KEYS (Zeilen), Datei-Locals (CDB, header, void ...)
 --   Daten       SlotId, RESERVED/IsReserved, SpellSubtext/SetSpellTooltip, Cursor <-> Bindung (CursorBinding, PickupBinding)
 --   Secure      EnterSnippet/WrapFrames (Hover-Bindung Bild auf/ab), Attributnamen (Suffix, AttrNames),
---               SetSlot, Feind je Form (Token, HarmSet, InList, NoAttack, SelfSpell, FormOverrides, AnyHarm, Entry, AttackMacro, NoForm, HarmList, HarmSlot), ApplySet
---   Ins Leere   VoidAction (Makrotext, nur Feind), ApplyVoid; danach ApplyBindings (alles anwenden, Kampf -> pending)
+--               SetSlot, Feind je Form (Token, HarmSet, SelfSpell, FormOverrides, AnyHarm, Entry, HarmMacro, NoForm, HarmList, HarmSlot), ApplySet
+--   Ins Leere   VoidAction (Makrotext, nur Feind), VoidFeedback (Meldung ohne Treffer), ApplyVoid; danach ApplyBindings (alles anwenden, Kampf -> pending)
 --   Belegen     SetClickBinding, DropCursor, VoidHint (fuer den Spickzettel)
 --   Diagnose    /slim clickdebug: PreClick-Hook (DebugResolve: Form, Feind-Umlenkung, was das Makro waehlt),
 --               Fehlermeldungen, Formwechsel und Zauber im Chat
@@ -245,22 +246,8 @@ local function HarmSet(form)
     return t
 end
 
--- Zauber b in der Liste? (Zauber-IDs von Rang 1, alle Raenge ueber den Namen)
-local function InList(b, list)
-    if b.kind ~= "spell" then return false end
-    local name = SpellName(b.id) or b.name
-    for _, id in ipairs(list) do
-        if name and name == SpellName(id) then return true end
-    end
-    return false
-end
-
--- Feind-Zauber ohne Autoangriff (nur markieren, nicht angreifen)
-local NO_ATTACK = { 1130 } -- Mal des Jaegers
-local function NoAttack(b) return InList(b, NO_ATTACK) end
-
 -- Zauber ohne Reichweite (Wutanfall, Demoralisierendes Gebruell, Tigerfuror ...) brauchen kein Ziel: sie wirken
--- auch ohne Gegner unter der Maus bzw. ohne feindliches Ziel (nur der Autoangriff braucht einen)
+-- auch ohne Gegner unter der Maus bzw. ohne feindliches Ziel
 local function SelfSpell(b)
     if b.kind ~= "spell" then return false end
     local ok, has
@@ -287,27 +274,18 @@ local function AnyHarm(id)
     return false
 end
 
--- Eintrag fuer AttackMacro: unit = "@mouseover"/"@target", form = "form:n", "noform" oder "".
--- use: Bedingung fuer /use (Zauber ohne Reichweite nur die Form, SelfSpell); attack: Bedingung
--- fuer /startattack (immer mit feindlicher Einheit), nil = ohne Autoangriff (NoAttack)
+-- Eintrag fuer HarmMacro: unit = "@mouseover"/"@target", form = "form:n", "noform" oder "".
+-- Bedingung fuer /use: feindliche Einheit + Form; Zauber ohne Reichweite nur die Form (SelfSpell)
 local function Entry(unit, form, b, t)
     local foe = unit .. ",harm,nodead" .. (form ~= "" and ("," .. form) or "")
-    return { use = SelfSpell(b) and form or foe, attack = not NoAttack(b) and foe or nil, token = t }
+    return "[" .. (SelfSpell(b) and form or foe) .. "] " .. t
 end
 
--- Feind-Makrotext: erst der Zauber, dann Autoangriff (davor verzoegerte er z. B. Mal des Jaegers).
--- list = { Entry, ... }; /startattack mit den Bedingungen je Eintrag, damit eine Form ohne
--- Belegung auch keinen Angriff startet. nil = nichts belegt
-local function AttackMacro(list)
+-- Feind-Makrotext: eine /use-Zeile, ohne Autoangriff (der startete z. B. den Automatischen
+-- Schuss vor dem Gezielten Schuss). list = { Entry, ... }; nil = nichts belegt
+local function HarmMacro(list)
     if #list == 0 then return nil end
-    local conds, parts = {}, {}
-    for i, e in ipairs(list) do
-        if e.attack then conds[#conds + 1] = "[" .. e.attack .. "]" end
-        parts[i] = "[" .. e.use .. "] " .. e.token
-    end
-    local text = "/use " .. table.concat(parts, "; ")
-    if #conds > 0 then text = text .. "\n/startattack " .. table.concat(conds, "; ") end
-    return text
+    return "/use " .. table.concat(list, "; ")
 end
 
 -- Bedingung fuer die Normalgestalt: noform, sobald der Charakter Formen hat (keine Vererbung
@@ -316,7 +294,7 @@ local function NoForm()
     return numForms > 0 and "noform" or ""
 end
 
--- Liste fuer AttackMacro aus Form-Belegungen (ov) und Normalgestalt (def)
+-- Liste fuer HarmMacro aus Form-Belegungen (ov) und Normalgestalt (def)
 local function HarmList(unit, ov, def)
     local list = {}
     for _, o in ipairs(ov) do list[#list + 1] = Entry(unit, "form:" .. o[1], o[2], o[3]) end
@@ -325,15 +303,15 @@ local function HarmList(unit, ov, def)
     return list
 end
 
--- Feind-Feld auf dem Frame: immer Makrotext mit /startattack; Form-Belegungen ueber [form:n],
+-- Feind-Feld auf dem Frame: immer Makrotext; Form-Belegungen ueber [form:n],
 -- die Normalgestalt ueber [noform]. Eine Form ohne eigene Belegung tut nichts.
--- Ausnahme Makros: laufen unveraendert (nur ohne Form-Belegung, kein Autoangriff) und lassen sich
+-- Ausnahme Makros: laufen unveraendert (nur ohne Form-Belegung) und lassen sich
 -- nicht auf eine Form beschraenken - ein Makro in der Normalgestalt wirkt deshalb in jeder Form
 local function HarmSlot(id)
     local def = CDB.forms[0][id]
     local ov = FormOverrides(id)
     if #ov == 0 and def and def.kind == "macro" then return def end
-    local text = AttackMacro(HarmList("@mouseover", ov, def))
+    local text = HarmMacro(HarmList("@mouseover", ov, def))
     return text and { kind = "macrotext", text = text }
 end
 
@@ -367,7 +345,7 @@ end
 
 ------------------------------------------------------------------------
 -- Ins Leere (Maus ueber keinem Frame): Mitte, Seite vorn/hinten, Bild auf/ab loesen nur die
--- Feind-Belegung aus - auf ein feindliches Ziel, mit Autoangriff (AttackMacro). Freund-Zauber
+-- Feind-Belegung aus - auf ein feindliches Ziel (HarmMacro). Freund-Zauber
 -- wirken ins Leere nie (kein Ziel oder freundliches Ziel = nichts). Feind je Form wie auf den
 -- Frames ([form:n], Normalgestalt [noform]).
 -- Nur Kombinationen (Modifier + Taste) mit Feind-Belegung werden belegt. Ueber einem Frame gewinnt
@@ -376,8 +354,25 @@ end
 -- Attribut ("macro" = Makroname, "macrotext") und Wert fuer eine Taste ins Leere; nil = nichts
 local function VoidAction(harm, ov)
     if #ov == 0 and harm and harm.kind == "macro" then return "macro", harm.name end -- Makro zielt selbst
-    local text = AttackMacro(HarmList("@target", ov, harm))
+    local text = HarmMacro(HarmList("@target", ov, harm))
     if text then return "macrotext", text end
+end
+
+-- Rueckmeldung, wenn ein Klick ins Leere nichts ausloest (/use waehlt nichts): rote Meldung wie
+-- Blizzards Fehler, mit Grund. Makros (Name) zielen selbst -> keine Meldung. PostClick, nicht sicher
+-- noetig; alles in pcall (Einheiten-Abfragen koennten secret values liefern)
+local function VoidFeedback(self, button)
+    pcall(function()
+        if SecureButton_GetModifiedAttribute(self, "type", button) ~= "macro" then return end
+        local mt = SecureButton_GetModifiedAttribute(self, "macrotext", button)
+        local rest = mt and mt:match("^/use%s+([^\n]*)")
+        if not rest or SecureCmdOptionParse(rest) ~= nil then return end
+        local why = "In dieser Form nicht belegt"
+        if not UnitExists("target") then why = "Kein Ziel"
+        elseif UnitIsDeadOrGhost("target") then why = "Ziel ist tot"
+        elseif not UnitCanAttack("player", "target") then why = "Kein feindliches Ziel" end
+        UIErrorsFrame:AddMessage(why, 1, 0.1, 0.1, 1)
+    end)
 end
 
 local function ApplyVoid()
@@ -385,6 +380,7 @@ local function ApplyVoid()
         void = CreateFrame("Button", "SlimFrames_VoidCast", UIParent, "SecureActionButtonTemplate")
         void:SetAttribute("useOnKeyDown", false) -- wie die Frames: beim Loslassen
         void:RegisterForClicks("AnyUp")
+        void:HookScript("PostClick", VoidFeedback)
     end
     ClearOverrideBindings(void)
     for _, k in ipairs(KEYS) do
@@ -507,7 +503,7 @@ local function DebugResolve(self, button)
         local mt = SecureButton_GetModifiedAttribute(self, "macrotext", b)
         for line in (mt or ""):gmatch("[^\n]+") do
             local cmd, rest = line:match("^(/%S+)%s*(.*)$")
-            if cmd == "/use" or cmd == "/startattack" then
+            if cmd == "/use" then
                 local action, target = SecureCmdOptionParse(rest)
                 out = out .. (" | %s -> %s%s"):format(cmd, action == nil and "nichts" or (action == "" and "ja" or action),
                     target and (" @" .. target) or "")
