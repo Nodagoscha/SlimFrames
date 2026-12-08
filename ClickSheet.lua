@@ -32,7 +32,7 @@ local IsReserved, RESERVED = ns.ClickIsReserved, ns.ClickReserved -- ClickCast.l
 local BindingIcon, SpellName, ClickDB = ns.ClickBindingIcon, ns.ClickSpellName, ns.ClickDB -- ClickCast.lua
 local SetSpellTooltip, SpellSubtext = ns.ClickSetSpellTooltip, ns.ClickSpellSubtext -- ClickCast.lua
 local SetClickBinding, DropCursor = ns.SetClickBinding, ns.ClickDropCursor -- ClickCast.lua
-local PickupBinding, VoidHint = ns.ClickPickupBinding, ns.ClickVoidHint -- ClickCast.lua
+local PickupBinding = ns.ClickPickupBinding -- ClickCast.lua
 
 -- Vorerst nur diese Tasten im Zettel (Links, Rechts, Seite hinten, Mitte bleiben weg);
 -- Reihenfolge wie in KEYS
@@ -92,20 +92,8 @@ local function SlotOnEnter(self)
     elseif b and b.kind == "item" then GameTooltip:SetItemByID(b.id)
     elseif b then GameTooltip:SetText(b.name) GameTooltip:AddLine("Makro", 1, 1, 1)
     else GameTooltip:SetText("frei", 0.6, 0.6, 0.6) end
-    local form = FormName()
-    GameTooltip:AddLine(self.mod.label .. " + " .. self.k.label .. (not self.harm and " (Freund)"
-        or form and (" (Feind in " .. form .. ")") or " (Feind, Normalgestalt)"), 0.6, 0.6, 0.6)
     if self.higher then
         GameTooltip:AddLine("Hoeherer Rang im Zauberbuch: Rang " .. self.higher, 1, 0.2, 0.2)
-    end
-    local void = self.harm and VoidHint(self.mod, self.k, self.id)
-    if void then GameTooltip:AddLine(void, 1, 0.82, 0) end
-    if not IsReserved(self.mod, self.k) then
-        if Locked() then
-            GameTooltip:AddLine("Fixiert: hineinziehen = belegen, Shift + herausziehen = aufnehmen", 0.6, 0.6, 0.6)
-        else
-            GameTooltip:AddLine("Hineinziehen = belegen, Rechtsklick = leeren", 0.6, 0.6, 0.6)
-        end
     end
     GameTooltip:Show()
 end

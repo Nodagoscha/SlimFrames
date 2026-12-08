@@ -27,7 +27,7 @@
 --   Secure      EnterSnippet/WrapFrames (Hover-Bindung Bild auf/ab), Attributnamen (Suffix, AttrNames),
 --               SetSlot, Feind je Form (Token, HarmSet, SelfSpell, FormOverrides, AnyHarm, MeleeSpell, Entry, HarmMacro, NoForm, HarmList, HarmSlot), ApplySet
 --   Ins Leere   VoidAction (Makrotext, nur Feind), VoidFeedback (Meldung ohne Treffer), ApplyVoid; danach ApplyBindings (alles anwenden, Kampf -> pending)
---   Belegen     SetClickBinding, DropCursor, VoidHint (fuer den Spickzettel)
+--   Belegen     SetClickBinding, DropCursor (fuer den Spickzettel)
 --   Diagnose    /slim clickdebug: PreClick-Hook (DebugResolve: Form, Feind-Umlenkung, was das Makro waehlt),
 --               Fehlermeldungen, Formwechsel und Zauber im Chat
 --   Start       Ereignisse (Formen, Kampfende), SetupClickCast (DB anlegen/umziehen)
@@ -496,15 +496,6 @@ local function DropCursor(harm, form, id, old)
     end
 end
 
--- Tooltip-Zeile: welche normale WoW-Belegung eine Feind-Belegung ins Leere ersetzt (nil = keine)
-local function VoidHint(mod, k, id)
-    if not k.void or IsReserved(mod, k) then return nil end
-    local action = GetBindingAction(mod.key .. k.void)
-    if not action or action == "" then return nil end
-    local name = _G["BINDING_NAME_" .. action] or action
-    return (AnyHarm(id) and "Ersetzt ins Leere: " or "Ersetzt nach dem Belegen ins Leere: ") .. name
-end
-
 ------------------------------------------------------------------------
 -- Diagnose
 ------------------------------------------------------------------------
@@ -634,7 +625,6 @@ ns.ClickSpellSubtext = SpellSubtext
 ns.SetClickBinding = SetClickBinding
 ns.ClickDropCursor = DropCursor
 ns.ClickPickupBinding = PickupBinding
-ns.ClickVoidHint = VoidHint
 ns.ClickDB = ClickDB
 ns.SetupClickCast = SetupClickCast
 ns.ToggleClickDebug = ToggleClickDebug
