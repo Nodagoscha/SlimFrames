@@ -44,7 +44,10 @@ local OPTIONS = {
         ApplyVisibility()
     end },
     -- Spickzettel der Klick-Zauber (je Charakter, ClickSheet.lua)
-    { label = "Spickzettel", get = IsClickSheetShown, set = SetClickSheetShown },
+    { label = "Spickzettel Freund", get = function() return IsClickSheetShown(0) end,
+      set = function(v) SetClickSheetShown(0, v) end },
+    { label = "Spickzettel Feind", get = function() return IsClickSheetShown(1) end,
+      set = function(v) SetClickSheetShown(1, v) end },
     { label = "Spickzettel fixieren", get = IsClickSheetLocked, set = SetClickSheetLocked },
 }
 

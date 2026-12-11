@@ -3,6 +3,7 @@
 --   jede Taste dann auf die Feind-Attribute um, auch im Kampf). Feind zusaetzlich je
 --   Form/Haltung (Baer, Katze, Kampfhaltung, Verstohlenheit ...): Makrotext mit [form:n], die
 --   Normalgestalt mit [noform]. Keine Vererbung: in einer Form gilt nur, was dort belegt ist.
+--   Reise-, Wasser- und Fluggestalt haben keine eigene Belegung: dort gilt die Normalgestalt (HarmForm).
 --   Bindungen je Charakter (SlimFramesCharDB): Modifier (ohne/Shift/Strg/Alt) x Taste
 --   (Links, Rechts, Oben vorn/hinten = Bild auf/ab, Seite vorn/hinten = Maustaste 5/4, Mitte).
 --   Bild auf/ab auf einem Frame: Override-Bindings beim Ueberfahren (Secure-Wrapper, auch im Kampf).
@@ -25,7 +26,7 @@
 --   Tabellen    CLICK_FRAMES, MODS (Spalten), KEYS (Zeilen), Datei-Locals (CDB, header, void ...)
 --   Daten       SlotId, RESERVED/IsReserved, SpellSubtext/SetSpellTooltip, Cursor <-> Bindung (CursorBinding, PickupBinding)
 --   Secure      EnterSnippet/WrapFrames (Hover-Bindung Bild auf/ab), Attributnamen (Suffix, AttrNames),
---               SetSlot, Feind je Form (Token, HarmSet, SelfSpell, FormOverrides, AnyHarm, MeleeSpell, Entry, HarmMacro, NoForm, HarmList, HarmSlot), ApplySet
+--               SetSlot, Feind je Form (Token, HarmSet, SelfSpell, IsCastForm/HarmForm, FormOverrides, AnyHarm, MeleeSpell, Entry, HarmMacro, NoForm, HarmList, HarmSlot), ApplySet
 --   Ins Leere   VoidAction (Makrotext, nur Feind), VoidFeedback (Meldung ohne Treffer), ApplyVoid; danach ApplyBindings (alles anwenden, Kampf -> pending)
 --   Belegen     SetClickBinding, DropCursor (fuer den Spickzettel)
 --   Diagnose    /slim clickdebug: PreClick-Hook (DebugResolve: Form, Feind-Umlenkung, was das Makro waehlt),
@@ -36,7 +37,8 @@
 --   Maustaste    ctrl-type1 / Feind ctrl-type-harm1 (Modifier im Klick)
 --   Bild auf     *type-ctrlPageUp / Feind *type-harmctrlPageUp (Modifier steckt in der Taste,
 --                weil G HUB ihn beim Senden loslaesst; Bindung STRG-BILDAUF -> Taste "ctrlPageUp")
---   ins Leere    Maustaste: ctrl-type-Void5; Bild auf: *type-ctrlVoidPageUp (Button SlimFrames_VoidCast)
+--   ins Leere    jede Taste: *type-ctrlVoid5, *type-ctrlVoidPageUp (Modifier in der Taste wie bei Bild auf;
+--                Button SlimFrames_VoidCast, Bindung STRG-BUTTON5 -> Taste "ctrlVoid5")
 
 local ADDON, ns = ...
 local frames = ns.frames -- Core.lua
@@ -257,11 +259,26 @@ local function SelfSpell(b)
     return ok and (has == false or has == 0) -- nil (unbekannt) = wie bisher mit Ziel
 end
 
+-- Formen ohne eigene Feind-Belegung: Reise-, Wasser- und Fluggestalt gelten als Normalgestalt
+-- (Spickzettel zeigt dort die Normalgestalt, NoForm schliesst sie ein)
+local CAST_FORMS = { [783] = true, [1066] = true, [33943] = true, [40120] = true }
+local function IsCastForm(i)
+    local _, _, _, spellID = GetShapeshiftFormInfo(i)
+    return spellID ~= nil and CAST_FORMS[spellID] == true
+end
+
+-- Form, deren Feind-Belegung gerade gilt (0 = Normalgestalt, auch in Reise-/Wassergestalt)
+local function HarmForm()
+    local form = GetShapeshiftForm() or 0
+    if form > 0 and IsCastForm(form) then return 0 end
+    return form
+end
+
 -- Eigene Feind-Belegungen einzelner Formen fuer ein Feld: { {form, Belegung, token}, ... }
 local function FormOverrides(id)
     local list = {}
     for i = 1, numForms do
-        local b = CDB.forms[i] and CDB.forms[i][id]
+        local b = not IsCastForm(i) and CDB.forms[i] and CDB.forms[i][id]
         local t = b and b.kind ~= "macro" and Token(b)
         if t then list[#list + 1] = { i, b, t } end
     end
@@ -270,7 +287,7 @@ end
 
 local function AnyHarm(id)
     for i = 0, numForms do
-        if CDB.forms[i] and CDB.forms[i][id] then return true end
+        if (i == 0 or not IsCastForm(i)) and CDB.forms[i] and CDB.forms[i][id] then return true end
     end
     return false
 end
@@ -314,9 +331,16 @@ local function HarmMacro(list)
 end
 
 -- Bedingung fuer die Normalgestalt: noform, sobald der Charakter Formen hat (keine Vererbung
--- in die Formen); ohne Formen gilt sie immer ("")
+-- in die Formen); ohne Formen gilt sie immer (""). Reise-/Wassergestalt zaehlen zur Normalgestalt:
+-- noform:1/3 = in keiner der Formen mit eigener Belegung
 local function NoForm()
-    return numForms > 0 and "noform" or ""
+    local own = {}
+    for i = 1, numForms do
+        if not IsCastForm(i) then own[#own + 1] = i end
+    end
+    if #own == 0 then return "" end
+    if #own == numForms then return "noform" end
+    return "noform:" .. table.concat(own, "/")
 end
 
 -- Liste fuer HarmMacro aus Form-Belegungen (ov) und Normalgestalt (def)
@@ -411,9 +435,10 @@ local function ApplyVoid()
     for _, k in ipairs(KEYS) do
         if k.void then
             for _, mod in ipairs(MODS) do
-                -- Bild auf/ab: "*" + eigene Taste je Modifier (ctrlVoidPageUp), sonst Modifier im Klick
-                local pre, suf = mod.prefix, "-Void" .. k.key
-                if k.bind then pre, suf = "*", "-" .. mod.name .. "Void" .. k.key end
+                -- "*" + eigene Taste je Modifier (ctrlVoid5, ctrlVoidPageUp): der Modifier steckt in der
+                -- Tastenbelegung, die WoW waehlt; beim Klick selbst ist er oft schon weg (G HUB)
+                local btn = mod.name .. "Void" .. k.key
+                local pre, suf = "*", "-" .. btn
                 local id = SlotId(mod, k)
                 local attr, value
                 if not IsReserved(mod, k) then -- Taste 4 ohne Modifier bleibt Autolaufen
@@ -424,8 +449,7 @@ local function ApplyVoid()
                 void:SetAttribute(pre .. "macrotext" .. suf, attr == "macrotext" and value or nil)
                 -- nur genau diese Kombination belegen; freie behalten ihre WoW-Belegung
                 if attr then
-                    SetOverrideBindingClick(void, false, mod.key .. k.void, "SlimFrames_VoidCast",
-                        (k.bind and mod.name or "") .. "Void" .. k.key)
+                    SetOverrideBindingClick(void, false, mod.key .. k.void, "SlimFrames_VoidCast", btn)
                 end
             end
         end
@@ -626,5 +650,6 @@ ns.SetClickBinding = SetClickBinding
 ns.ClickDropCursor = DropCursor
 ns.ClickPickupBinding = PickupBinding
 ns.ClickDB = ClickDB
+ns.ClickHarmForm = HarmForm
 ns.SetupClickCast = SetupClickCast
 ns.ToggleClickDebug = ToggleClickDebug

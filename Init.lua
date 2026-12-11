@@ -116,7 +116,7 @@ SlashCmdList["SLIMFRAMES"] = function(msg)
         ResetAllPositions()
     elseif msg == "spick" then
         ToggleClickSheet()
-        RefreshPanel() -- Haken "Spickzettel" im Fenster
+        RefreshPanel() -- Haken "Spickzettel Freund/Feind" im Fenster
     elseif msg == "clickdebug" then
         ToggleClickDebug()
     elseif msg == "test" then

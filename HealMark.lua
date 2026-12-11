@@ -9,7 +9,7 @@
 --   Rang: je Zauber der hoechste Rang, der in den Klick-Zaubern (Freund-Belegung) liegt; keiner = kein Strich.
 --   Heilung: Mittel aus dem Zaubertext (Ersatz: Tabellen) + Bonusheilung x Koeffizient
 --   (Heilende Beruehrung: Zauberzeit/3,5; Nachwachsen: 0,286 direkt + 0,7 HoT; Abzug fuer Raenge
---   unter Stufe 20). Talente zaehlen nicht.
+--   unter Stufe 20). Talente zaehlen nicht. Bonusheilung secret (z.B. im Kampf): letzter lesbarer Wert.
 --   Max-Leben ist secret, darum wird nichts verrechnet: je Zauber ein unsichtbarer Balken ueber dem
 --   ganzen Frame (Max = UnitHealthMax, Wert = Heilung) fuellt vom vollen Ende her, an der Kante
 --   seiner Fuellung haengt der Strich. Gespiegelte Frames: Hook auf f.hp:SetReverseFill.
@@ -152,9 +152,13 @@ local function Coef(spell, r)
     return c
 end
 
+-- Bonusheilung ist zeitweise secret (z.B. im Kampf): dann der letzte lesbare Wert (anfangs 0)
+local lastBonus = 0
 local function BonusHealing()
     local ok, v = pcall(GetSpellBonusHealing)
-    return ok and type(v) == "number" and v or 0
+    if not ok or type(v) ~= "number" or (issecretvalue and issecretvalue(v)) then return lastBonus end
+    lastBonus = v
+    return v
 end
 
 -- Hoechster Rang des Zaubers in der Freund-Belegung der Klick-Zauber

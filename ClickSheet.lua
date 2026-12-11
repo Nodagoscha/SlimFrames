@@ -1,5 +1,5 @@
 -- SlimFrames: Spickzettel der Klick-Zauber (/slim spick)
---   Zwei kleine, getrennt verschiebbare Fenster: Freund und Feind (Feind in der aktuellen Form;
+--   Zwei kleine, getrennt verschiebbare Fenster: Freund und Feind (Feind in der aktuellen Form, Reise-/Wassergestalt = Normalgestalt;
 --   in einer Form gilt nur, was dort belegt ist). Je Fenster Zeile je Taste (vorerst nur Oben
 --   vorn/hinten, Seite vorn: SHOWN), Spalte je Modifier.
 --   Feste Felder als Buchstabe (Z = Ziel, M = Menue, A = Autolaufen), die Spalte des gehaltenen
@@ -12,12 +12,13 @@
 --   Belegen: hineinziehen oder mit Zauber am Cursor anklicken = belegen (tauscht),
 --   herausziehen = aufnehmen, Rechtsklick = leeren. Feind-Felder schreiben in die aktuelle Form
 --   (0 = Normalgestalt). Symbol ueberfahren zeigt den Tooltip, Ziehen am Hintergrund verschiebt.
---   Sichtbarkeit und Positionen je Charakter (SlimFramesCharDB: sheet, sheetPos, sheetHarmPos).
+--   Sichtbarkeit je Fenster und Positionen je Charakter (SlimFramesCharDB: sheetFriend, sheetHarm,
+--   sheetPos, sheetHarmPos; alte Option sheet = beide wird beim Laden umgestellt).
 --   Fixiert (SlimFramesCharDB: sheetLocked): nur Icons und goldener Spaltenrahmen, kein Hintergrund,
 --   keine Beschriftung, nicht verschiebbar (der Hintergrund klickt durch). Wie Bartender fixiert:
 --   herausziehen nur mit Shift, hineinziehen geht immer, Rechtsklick leert nicht; Tooltip bleibt.
 --   SetupClickSheet() nach SetupClickCast, ToggleClickSheet() (/slim spick),
---   IsClickSheetShown/SetClickSheetShown, IsClickSheetLocked/SetClickSheetLocked,
+--   IsClickSheetShown(block)/SetClickSheetShown(block, an) (0 = Freund, 1 = Feind), IsClickSheetLocked/SetClickSheetLocked,
 --   GetClickSheetScale/SetClickSheetScale (Icongroesse als Faktor; Optionen, Config.lua),
 --   RefreshClickSheet() ruft ClickCast.lua nach jeder Aenderung (ueber ns, wird spaeter geladen)
 --
@@ -32,7 +33,7 @@ local IsReserved, RESERVED = ns.ClickIsReserved, ns.ClickReserved -- ClickCast.l
 local BindingIcon, SpellName, ClickDB = ns.ClickBindingIcon, ns.ClickSpellName, ns.ClickDB -- ClickCast.lua
 local SetSpellTooltip, SpellSubtext = ns.ClickSetSpellTooltip, ns.ClickSpellSubtext -- ClickCast.lua
 local SetClickBinding, DropCursor = ns.SetClickBinding, ns.ClickDropCursor -- ClickCast.lua
-local PickupBinding = ns.ClickPickupBinding -- ClickCast.lua
+local PickupBinding, HarmForm = ns.ClickPickupBinding, ns.ClickHarmForm -- ClickCast.lua
 
 -- Vorerst nur diese Tasten im Zettel (Links, Rechts, Seite hinten, Mitte bleiben weg);
 -- Reihenfolge wie in KEYS
@@ -57,6 +58,7 @@ local RANGE_INTERVAL = 0.2 -- Sekunden zwischen Reichweiten-Pruefungen
 --   sheet.wins[0] = Freund, sheet.wins[1] = Feind; sheet.slots/.chrome ueber beide Fenster
 local sheet
 local WIN_POS = { [0] = "sheetPos", [1] = "sheetHarmPos" } -- gespeicherte Position je Fenster
+local WIN_SHOWN = { [0] = "sheetFriend", [1] = "sheetHarm" } -- gespeicherte Sichtbarkeit je Fenster
 
 ------------------------------------------------------------------------
 -- Hilfen
@@ -69,7 +71,7 @@ local function Label(parent, text, size)
 end
 
 local function FormName()
-    local form = GetShapeshiftForm() or 0
+    local form = HarmForm() -- Reise-/Wassergestalt: Normalgestalt
     if form == 0 then return nil end
     local _, _, _, spellID = GetShapeshiftFormInfo(form)
     return type(spellID) == "number" and SpellName(spellID) or ("Form " .. form)
@@ -98,9 +100,9 @@ local function SlotOnEnter(self)
     GameTooltip:Show()
 end
 
--- Wohin schreibt ein Feld? Freund: Grundbelegung; Feind: aktuelle Form (0 = Normalgestalt)
+-- Wohin schreibt ein Feld? Freund: Grundbelegung; Feind: aktuelle Form (0 = Normalgestalt, auch Reise-/Wassergestalt)
 local function Target(s)
-    return s.harm, GetShapeshiftForm() or 0, s.id
+    return s.harm, HarmForm(), s.id
 end
 
 local function Drop(s)
@@ -415,7 +417,7 @@ local function RefreshClickSheet()
     if not sheet or not sheet:IsShown() then return end
     local db = ClickDB()
     -- Feind: nur die Belegung der aktuellen Form (keine Vererbung aus der Normalgestalt)
-    local formSet = db.forms[GetShapeshiftForm() or 0]
+    local formSet = db.forms[HarmForm()]
     for _, s in ipairs(sheet.slots) do
         local b
         if IsReserved(s.mod, s.k) then
@@ -585,18 +587,35 @@ end
 ------------------------------------------------------------------------
 -- Toggle/Setup
 ------------------------------------------------------------------------
-local function IsClickSheetShown()
-    return sheet ~= nil and sheet:IsShown()
+-- Jedes Fenster einzeln an/aus (block 0 = Freund, 1 = Feind); der Hub ist sichtbar, solange eins an ist
+local function IsClickSheetShown(block)
+    local db = ClickDB()
+    return sheet ~= nil and db ~= nil and db[WIN_SHOWN[block]] == true
 end
 
-local function SetClickSheetShown(show)
+local function ApplyShown()
+    local any = false
+    for block = 0, 1 do
+        local on = IsClickSheetShown(block)
+        sheet.wins[block]:SetShown(on)
+        any = any or on
+    end
+    sheet:SetShown(any)
+end
+
+local function SetClickSheetShown(block, show)
     if not sheet then return end
-    sheet:SetShown(show)
-    ClickDB().sheet = show or nil
+    ClickDB()[WIN_SHOWN[block]] = show or nil
+    ApplyShown()
 end
 
+-- /slim spick: ist eins an, beide aus; sonst beide an
 local function ToggleClickSheet()
-    SetClickSheetShown(not IsClickSheetShown())
+    if not sheet then return end
+    local show = not (IsClickSheetShown(0) or IsClickSheetShown(1))
+    local db = ClickDB()
+    db[WIN_SHOWN[0]], db[WIN_SHOWN[1]] = show or nil, show or nil
+    ApplyShown()
 end
 
 -- Fixiert: nur Icons + goldener Rahmen, Hintergrund klickt durch; sonst voller Zettel
@@ -631,11 +650,14 @@ local function SetClickSheetScale(f)
 end
 
 local function SetupClickSheet()
-    ClickDB().sheetHarmLeft = nil -- alte Option "Feind links" (jetzt zwei Fenster)
+    local db = ClickDB()
+    db.sheetHarmLeft = nil -- alte Option "Feind links" (jetzt zwei Fenster)
+    if db.sheet then db.sheetFriend, db.sheetHarm = true, true end -- alte Option "Spickzettel" (beide)
+    db.sheet = nil
     Build()
     SetClickSheetScale(GetClickSheetScale())
     ApplyLock()
-    if ClickDB().sheet then sheet:Show() end
+    ApplyShown()
     HookBooks()
     local watch = CreateFrame("Frame")
     watch:RegisterEvent("ADDON_LOADED") -- Zauberbuch-Fenster, das erst bei Bedarf laedt
