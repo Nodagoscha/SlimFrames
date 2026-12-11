@@ -1,0 +1,266 @@
+-- SlimFrames: Entfluchen (Gift, Fluch, Magie, Krankheit - je nachdem, was die Klasse kann)
+--   Felder: rechts neben Player und Gruppe je Entfluchen-Zauber der Klasse ein quadratisches Feld
+--   (Frame-Hoehe; Druide: Fluch, Gift). Liegt auf der Einheit ein Debuff, den genau dieses Feld
+--   entfernt, leuchtet es in der Farbe der Art mit dem Debuff-Icon auf; Linksklick wirkt den Zauber
+--   auf diese Einheit (sicherer Button, Attribute nur ausserhalb des Kampfs).
+--   Erkennen: Blizzards AuraContainer je Feld, Filter "HARMFUL|RAID" (= von mir bannbar) plus
+--   candidateFilters.includeDispelTypes (nur die Arten des Felds, wie KDecurse). Die Auren selbst
+--   duerfen wir im Kampf nicht lesen; Blizzard zeichnet das Aufleuchten.
+--   Option "Entfluchen-Felder immer" (DB.dispelBoxesAlways): an = dunkel mit Zauber-Icon sichtbar,
+--   aus = nur sichtbar, solange sie leuchten (klickbar bleiben sie immer).
+--   Immer dieselben Felder: noch nicht gelernte Zauber = Feld ausgegraut, ohne Wirkung.
+--   Gespiegelter Frame (Klassen-Icon rechts): Felder links. Groesse steht beim Anlegen fest (/reload).
+--   CreateDispel(f) -> f.dispel (Liste der Felder), RefreshDispel(f), HasDispel();
+--   Testmodus: TEST[unit].dispel (erstes Feld leuchtet)
+
+local ADDON, ns = ...
+local S = ns.state
+local DB, PlayerClass, TEST = ns.DB, ns.PlayerClass, ns.TEST -- Core.lua
+local CapStyle = ns.CapStyle -- Media.lua
+local NewHolderContainer, PokeContainer = ns.NewHolderContainer, ns.PokeContainer -- Dots.lua
+
+-- Farben der Arten (heller als Blizzards DebuffTypeColor, damit sie neben den Balken auffallen)
+local TYPE_COLOR = {
+    Curse   = { 0.75, 0.30, 1.00 },
+    Poison  = { 0.20, 0.85, 0.20 },
+    Magic   = { 0.25, 0.60, 1.00 },
+    Disease = { 0.80, 0.55, 0.15 },
+}
+
+-- Je Klasse ein Feld je Entfluchen-Zauber, in dieser Reihenfolge. ids: Alternativen, der erste
+-- bekannte gewinnt (Vergiftung aufheben vor Vergiftung heilen); Name ohne Rang = hoechster Rang.
+-- types: Arten, bei denen das Feld aufleuchtet; color: Farbe des Felds
+local SLOTS = {
+    DRUID   = { { ids = { 2782 },       types = { Curse = true },  color = "Curse" },   -- Fluch aufheben
+                { ids = { 2893, 8946 }, types = { Poison = true }, color = "Poison" } }, -- Vergiftung aufheben / heilen
+    PRIEST  = { { ids = { 527 },        types = { Magic = true },  color = "Magic" },   -- Magiebannung
+                { ids = { 552, 528 },   types = { Disease = true }, color = "Disease" } }, -- Krankheit aufheben / heilen
+    PALADIN = { { ids = { 4987, 1152 }, types = { Magic = true, Poison = true, Disease = true }, color = "Magic" } }, -- Reinigung des Glaubens / Laeutern
+    SHAMAN  = { { ids = { 51886, 526 }, types = { Poison = true, Curse = true }, color = "Poison" }, -- Geistreinigung (WotLK) / Vergiftung heilen
+                { ids = { 2870 },       types = { Disease = true }, color = "Disease" } }, -- Krankheit heilen
+    MAGE    = { { ids = { 475 },        types = { Curse = true },  color = "Curse" } },  -- Geringen Fluch aufheben
+}
+
+local FILTER = "HARMFUL|RAID"
+local GAP = 2     -- Abstand zwischen den Feldern
+local OUT = 4     -- Abstand von der Klammer
+local TEST_ICON = "Interface\\Icons\\Spell_Shadow_CurseOfTounges"
+
+local function SpellName(id)
+    if C_Spell and C_Spell.GetSpellName then return C_Spell.GetSpellName(id) end
+    return GetSpellInfo and (GetSpellInfo(id))
+end
+
+local function SpellIcon(id)
+    if C_Spell and C_Spell.GetSpellTexture then return C_Spell.GetSpellTexture(id) end
+    return GetSpellTexture and GetSpellTexture(id)
+end
+
+-- Gelernt? IsPlayerSpell kennt bei Raengen nur die genaue ID, daher auch ueber den Namen
+-- (GetSpellInfo mit Namen liefert nur Zauber aus dem eigenen Zauberbuch)
+local function Known(id)
+    if IsPlayerSpell then
+        local ok, v = pcall(IsPlayerSpell, id)
+        if ok and v then return true end
+    end
+    local name = SpellName(id)
+    if not name then return false end
+    if C_Spell and C_Spell.GetSpellInfo then
+        local ok, info = pcall(C_Spell.GetSpellInfo, name)
+        if ok and info then return true end
+    end
+    if GetSpellInfo then
+        local ok, n = pcall(GetSpellInfo, name)
+        if ok and n then return true end
+    end
+    return false
+end
+
+-- Bekannter Zauber eines Felds (ID) oder nil
+local function SlotSpell(slot)
+    for _, id in ipairs(slot.ids) do
+        if Known(id) then return id end
+    end
+end
+
+------------------------------------------------------------------------
+-- Felder
+------------------------------------------------------------------------
+local boxFrames = {} -- Frames mit Feldern (Zauber neu setzen nach dem Lernen)
+local pending       -- Zauber im Kampf gelernt: nach dem Kampf setzen
+
+-- Rahmen (1 px) aus vier Streifen
+local function AddEdges(parent, layer, col, a)
+    local edges = {}
+    local function edge(p1, p2, w, h)
+        local t = parent:CreateTexture(nil, layer)
+        t:SetColorTexture(col[1], col[2], col[3], a)
+        t:SetPoint(p1); t:SetPoint(p2)
+        if w then t:SetWidth(w) else t:SetHeight(h) end
+        edges[#edges + 1] = t
+    end
+    edge("TOPLEFT", "TOPRIGHT", nil, 1)
+    edge("BOTTOMLEFT", "BOTTOMRIGHT", nil, 1)
+    edge("TOPLEFT", "BOTTOMLEFT", 1, nil)
+    edge("TOPRIGHT", "BOTTOMRIGHT", 1, nil)
+    return edges
+end
+
+-- Leuchtendes Feld: volle Farbe, Debuff-Icon mit 2 px Rand. Fuer Blizzards Aura-Button
+-- (icon = nil: Icon-Textur selbst anlegen und zurueckgeben) und den Testmodus
+local function BuildLit(parent, col)
+    local fill = parent:CreateTexture(nil, "ARTWORK", nil, 1)
+    fill:SetAllPoints(parent)
+    fill:SetColorTexture(col[1], col[2], col[3], 1)
+    local icon = parent:CreateTexture(nil, "ARTWORK", nil, 2)
+    icon:SetPoint("TOPLEFT", 2, -2)
+    icon:SetPoint("BOTTOMRIGHT", -2, 2)
+    icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    return icon
+end
+
+-- Wird von Blizzard fuer den Aura-Button aufgerufen
+local function StyleButton(button, size, col)
+    button:SetSize(size, size)
+    button:SetAlpha(1)
+    local icon = BuildLit(button, col)
+    icon:Show()
+    button:SetIcon(icon)
+    -- Klicks und Tooltip gehoeren dem sicheren Feld darunter
+    if button.SetMouseClickEnabled then button:SetMouseClickEnabled(false) end
+    if button.SetMouseMotionEnabled then button:SetMouseMotionEnabled(false) end
+end
+
+-- Zauber-Tooltip beim Ueberfahren (nicht gelernt: Name grau)
+local function BoxEnter(box)
+    GameTooltip:SetOwner(box, "ANCHOR_RIGHT")
+    local id = SlotSpell(box.slot)
+    if id then
+        GameTooltip:SetSpellByID(id)
+    else
+        GameTooltip:SetText(SpellName(box.slot.ids[#box.slot.ids]) or "?", 0.5, 0.5, 0.5)
+        GameTooltip:AddLine("Noch nicht gelernt", 0.5, 0.5, 0.5)
+    end
+    GameTooltip:Show()
+end
+
+local function NewBox(f, slot, index, size)
+    local col = TYPE_COLOR[slot.color]
+    local box = CreateFrame("Button", nil, f, "SecureActionButtonTemplate")
+    box:SetSize(size, size)
+    box:SetFrameLevel(f:GetFrameLevel() + 3)
+    box:RegisterForClicks("AnyUp")
+    box:SetAttribute("unit", f.unit)
+    box.slot, box.index = slot, index
+    -- dunkler Grund mit Zauber-Icon (Option "immer") und duennem Rand in der Farbe der Art
+    box.bg = box:CreateTexture(nil, "BACKGROUND")
+    box.bg:SetAllPoints(box)
+    box.bg:SetColorTexture(0, 0, 0, 0.65)
+    box.icon = box:CreateTexture(nil, "BORDER")
+    box.icon:SetPoint("TOPLEFT", 2, -2)
+    box.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+    box.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    box.icon:SetDesaturated(true)
+    box.edges = AddEdges(box, "BORDER", col, 0.6)
+    -- Testmodus: eigenes Leuchten
+    box.test = CreateFrame("Frame", nil, box)
+    box.test:SetAllPoints(box)
+    BuildLit(box.test, col):SetTexture(TEST_ICON)
+    box.test:Hide()
+    -- Blizzard laesst das Feld aufleuchten; nil, wenn der Client keinen Container kennt
+    box.aura = NewHolderContainer(box, f.unit, "slimDispel" .. index, FILTER,
+        { includeDispelTypes = slot.types }, size, size, function(button) StyleButton(button, size, col) end)
+    if box.aura then
+        box.aura:SetFrameLevel(box:GetFrameLevel() + 2)
+        if box.aura.EnableMouse then pcall(box.aura.EnableMouse, box.aura, false) end
+    end
+    box:SetScript("OnEnter", BoxEnter)
+    box:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    return box
+end
+
+-- Zauber der Felder setzen (nur ausserhalb des Kampfs): bekannt = Linksklick wirkt ihn auf die Einheit
+local function ApplySpells(f)
+    for _, box in ipairs(f.dispel) do
+        local id = SlotSpell(box.slot)
+        local name = id and SpellName(id)
+        box:SetAttribute("*type1", name and "spell" or nil)
+        box:SetAttribute("*spell1", name)
+        box.known = name ~= nil
+        box.icon:SetTexture(SpellIcon(id or box.slot.ids[#box.slot.ids]))
+    end
+end
+
+-- Lage: rechts neben dem Frame hinter der Klammer, gespiegelt links (nur ausserhalb des Kampfs)
+local function PlaceBoxes(f)
+    local out = (CapStyle().out or 0) + OUT
+    for i, box in ipairs(f.dispel) do
+        local x = out + (i - 1) * (box:GetWidth() + GAP)
+        box:ClearAllPoints()
+        if f.mirrored then
+            box:SetPoint("RIGHT", f, "LEFT", -x, 0)
+        else
+            box:SetPoint("LEFT", f, "RIGHT", x, 0)
+        end
+    end
+end
+
+-- Nur Klassen mit Entfluchen, nur Player und Gruppe
+local function CreateDispel(f)
+    local slots = SLOTS[PlayerClass()]
+    if not slots or not (f.key == "player" or f.key:find("^party")) then return end
+    if InCombatLockdown() then return end -- sichere Buttons nur ausserhalb des Kampfs anlegen
+    local size = math.floor(f:GetHeight() + 0.5)
+    f.dispel = {}
+    for i, slot in ipairs(slots) do f.dispel[i] = NewBox(f, slot, i, size) end
+    ApplySpells(f)
+    PlaceBoxes(f)
+    boxFrames[#boxFrames + 1] = f
+    f:RegisterUnitEvent("UNIT_AURA", f.unit) -- Debuff an/aus -> Container neu befuellen
+end
+
+-- Grund sichtbar (Option "immer") und Leuchten: Testmodus nach TEST (Container aus), sonst Container anstossen
+local function RefreshDispel(f)
+    if not f.dispel then return end
+    if not InCombatLockdown() then PlaceBoxes(f) end -- Klammer-Form/Spiegeln koennen sich geaendert haben
+    local always = DB.dispelBoxesAlways ~= false
+    local t = TEST[f.unit] or {}
+    for i, box in ipairs(f.dispel) do
+        box.bg:SetShown(always)
+        box.icon:SetShown(always)
+        box.icon:SetAlpha(box.known and 0.5 or 0.15) -- nicht gelernt: ausgegraut
+        for _, e in ipairs(box.edges) do e:SetShown(always) end
+        if S.testMode then
+            if box.aura then box.aura:Hide() end
+            box.test:SetShown(i == 1 and t.dispel == true)
+        else
+            box.test:Hide()
+            if box.aura then
+                box.aura:Show()
+                PokeContainer(box.aura)
+            end
+        end
+    end
+end
+
+-- Neuer Zauber gelernt: Felder neu belegen (im Kampf: danach)
+local ev = CreateFrame("Frame")
+pcall(ev.RegisterEvent, ev, "LEARNED_SPELL_IN_TAB")
+ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+ev:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_REGEN_ENABLED" and not pending then return end
+    if InCombatLockdown() then pending = true return end
+    pending = false
+    for _, f in ipairs(boxFrames) do
+        ApplySpells(f)
+        RefreshDispel(f)
+    end
+end)
+
+-- Hat meine Klasse Entfluchen-Zauber? (Optionen sonst ausgegraut)
+local function HasDispel() return SLOTS[PlayerClass()] ~= nil end
+
+-- fuer die anderen Dateien
+ns.HasDispel = HasDispel
+ns.CreateDispel = CreateDispel
+ns.RefreshDispel = RefreshDispel

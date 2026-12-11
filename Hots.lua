@@ -1,8 +1,8 @@
 -- SlimFrames: eigene HoTs als schmale, ablaufende Balken (nur fuer Druiden, Player + Gruppe)
---   Ohne Icons: je HoT ein waagrechter Strich ueber dem Frame, so breit wie Health/Mana,
---   der mit der Restdauer von rechts nach links ablaeuft. Zwischen den Gruppenframes (fuer
---   Druiden 6 px, Layout.lua): Nachwachsen gruen (3 px) direkt auf dem schwarzen Rand, Verjuengung lila
---   (3 px) direkt darueber bis an den Frame darueber. Kein HoT = nichts.
+--   Ohne Icons: je HoT ein waagrechter Strich (3 px) innen im Lebensbalken, so breit wie er, der
+--   mit der Restdauer von rechts nach links ablaeuft: Nachwachsen gruen an der Oberkante,
+--   Verjuengung lila an der Unterkante (ueber dem Manabalken). Ohne Hintergrund: der
+--   abgelaufene Teil zeigt das Leben darunter. Kein HoT = nichts.
 --   Wie bei MdW zeichnet Blizzards AuraContainer die Balken (Auren im Kampf gesperrt).
 --   Breite steht beim Anlegen fest: nach einer Breitenaenderung /reload.
 --   CreateHots(f), RefreshHots(f); Testmodus: Beispielwerte in TEST_HOTS
@@ -13,16 +13,17 @@ local FLAT, FrameWidth, PlayerClass = ns.FLAT, ns.FrameWidth, ns.PlayerClass -- 
 local DurationOptions, NewHolderContainer, PokeContainer = ns.DurationOptions, ns.NewHolderContainer, ns.PokeContainer -- Dots.lua
 
 local LINE_H = 3 -- Dicke eines Strichs
+-- edge: Kante des Lebensbalkens, an der der Strich innen liegt
 local HOTS = {
     {
-        key = "rejuv", y = 3, color = { 0.80, 0.40, 1.00 },
+        key = "rejuv", edge = "BOTTOM", color = { 0.80, 0.40, 1.00 },
         -- Verjuengung, alle Raenge
         spells = { [774] = true, [1058] = true, [1430] = true, [2090] = true, [2091] = true,
                    [3627] = true, [8910] = true, [9839] = true, [9840] = true, [9841] = true,
                    [25299] = true, [26981] = true, [26982] = true, [48440] = true, [48441] = true },
     },
     {
-        key = "regrowth", y = 0, color = { 0.30, 0.90, 0.30 },
+        key = "regrowth", edge = "TOP", color = { 0.30, 0.90, 0.30 },
         -- Nachwachsen, alle Raenge
         spells = { [8936] = true, [8938] = true, [8939] = true, [8940] = true, [8941] = true,
                    [9750] = true, [9856] = true, [9857] = true, [9858] = true, [26980] = true,
@@ -36,7 +37,7 @@ local TEST_HOTS = {
     party3 = { regrowth = 0.7 },
 }
 
--- Waagrechter Strich: dunkler Grund (abgelaufener Teil), farbige Fuellung von links
+-- Waagrechter Strich: farbige Fuellung von links, ohne Grund (liegt im Lebensbalken)
 local function CreateLine(parent, col)
     local bar = CreateFrame("StatusBar", nil, parent)
     bar:SetAllPoints(parent)
@@ -44,9 +45,6 @@ local function CreateLine(parent, col)
     bar:SetStatusBarColor(col[1], col[2], col[3])
     bar:SetMinMaxValues(0, 1)
     bar:SetValue(1)
-    local bg = bar:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints(bar)
-    bg:SetColorTexture(col[1] * 0.25, col[2] * 0.25, col[3] * 0.25, 0.9)
     return bar
 end
 
@@ -67,8 +65,8 @@ local function StyleButton(button, w, col)
     if button.SetMouseClickEnabled then button:SetMouseClickEnabled(false) end
 end
 
--- Nur Druiden, nur Player und Gruppe. Ebene unter den Klammern: Krone/PvP-Wappen auf der
--- Oberkante liegen ueber den Strichen.
+-- Nur Druiden, nur Player und Gruppe. Ebene ueber den Balken, unter den Klammern (Krone/PvP-Wappen)
+-- und den Heil-Markern (HealMark.lua)
 local function CreateHots(f)
     if PlayerClass() ~= "DRUID" or not (f.key == "player" or f.key:find("^party")) then return end
     local w = FrameWidth(f.key) - 2 -- so breit wie Health/Mana (1-px-Rand je Seite)
@@ -78,8 +76,8 @@ local function CreateHots(f)
     for _, def in ipairs(HOTS) do
         local holder = CreateFrame("Frame", nil, root)
         holder:SetHeight(LINE_H)
-        holder:SetPoint("BOTTOMLEFT", f, "TOPLEFT", 1, def.y)
-        holder:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", -1, def.y)
+        holder:SetPoint(def.edge .. "LEFT", f.hp, def.edge .. "LEFT", 0, 0)
+        holder:SetPoint(def.edge .. "RIGHT", f.hp, def.edge .. "RIGHT", 0, 0)
         holder.test = CreateLine(holder, def.color)
         holder.test:Hide()
         -- nur meine HoTs (HELPFUL|PLAYER); nil, wenn der Client keinen Container kennt

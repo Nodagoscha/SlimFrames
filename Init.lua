@@ -13,6 +13,7 @@ local ApplyAll, CreateAuraBars = ns.ApplyAll, ns.CreateAuraBars -- Layout.lua
 local CreateClassBar = ns.CreateClassBar -- ClassBars.lua
 local CreateHerbMark, CreatePartyBuffs = ns.CreateHerbMark, ns.CreatePartyBuffs -- PartyBuffs.lua
 local CreateHots = ns.CreateHots -- Hots.lua
+local CreateDispel = ns.CreateDispel -- Dispel.lua
 local ResetAllPositions = ns.ResetAllPositions -- Mover.lua
 local CreateUnitFrame, EndModes, HideBlizzard, SetTestMode, Update = ns.CreateUnitFrame, ns.EndModes, ns.HideBlizzard, ns.SetTestMode, ns.Update -- UnitFrame.lua
 local SetupClickCast, ToggleClickDebug = ns.SetupClickCast, ns.ToggleClickDebug -- ClickCast.lua
@@ -26,8 +27,9 @@ local function LoadSettings()
     for k, v in pairs(SlimFramesDB or {}) do DB[k] = v end
     SlimFramesDB = DB
     if DB.caps == false then DB.capStyle = "Ohne" end -- alte Ein/Aus-Option der Klammern
-    -- gestrichen: Klammern ein/aus, /slim dots, Bedrohung (immer an), Mikromenue-Skin, Balken-Textur (immer Klinge)
-    DB.caps, DB.dotLog, DB.threat, DB.microSkin, DB.barTexture = nil, nil, nil, nil, nil
+    -- gestrichen: Klammern ein/aus, /slim dots, Bedrohung (immer an), Mikromenue-Skin, Balken-Textur (immer Klinge),
+    -- Entfluchen: eine Taste (Makro)
+    DB.caps, DB.dotLog, DB.threat, DB.microSkin, DB.barTexture, DB.dispelAll = nil, nil, nil, nil, nil, nil
     for k, v in pairs(defaults) do if DB[k] == nil then DB[k] = v end end
     DB.pos = DB.pos or {}
 end
@@ -41,10 +43,12 @@ local function BuildFrames()
     CreateHots(frames.player) -- Druide: eigene HoTs als ablaufende Striche
     CreatePartyBuffs(frames.player) -- MdW (Druide), Satt
     CreateHerbMark(frames.player) -- Kraeutersuche nicht aktiv
-    for i = 0, 4 do -- Druide: MdW-Markierung und HoTs (party0 = ich)
+    CreateDispel(frames.player) -- Entfluchen: klickbare Felder je Zauber
+    for i = 0, 4 do -- Druide: MdW-Markierung und HoTs; Entfluchen (party0 = ich)
         local f = frames["party" .. i]
         CreatePartyBuffs(f)
         CreateHots(f)
+        CreateDispel(f)
     end
     CreateBlockCaps()
     LayoutBlockCaps()

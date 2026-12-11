@@ -17,6 +17,7 @@ local HasClassBar = ns.HasClassBar -- ClassBars.lua
 local CreateComboBar, RefreshCombo = ns.CreateComboBar, ns.RefreshCombo -- ComboPoints.lua
 local RefreshHerbMark, RefreshPartyBuffs = ns.RefreshHerbMark, ns.RefreshPartyBuffs -- PartyBuffs.lua
 local RefreshHots = ns.RefreshHots -- Hots.lua
+local RefreshDispel = ns.RefreshDispel -- Dispel.lua
 local CreateMover = ns.CreateMover -- Mover.lua
 
 -- Wert (0..1) an einen eigenen Balken
@@ -63,6 +64,7 @@ local function UpdateTest(f)
     if f.buffs then RefreshPartyBuffs(f) end
     if f.herb then RefreshHerbMark(f) end
     if f.hots then RefreshHots(f) end
+    if f.dispel then RefreshDispel(f) end
     if f.dots then
         for i, bar in ipairs(f.dots) do
             local t = d.dots and d.dots[i]
@@ -116,6 +118,7 @@ local function Update(f)
     if f.buffs then RefreshPartyBuffs(f) end
     if f.herb then RefreshHerbMark(f) end
     if f.hots then RefreshHots(f) end
+    if f.dispel then RefreshDispel(f) end
 end
 
 -- Welche Teile ein Event betrifft; alles andere (Zielwechsel, Gruppe, ...) = volles Update
@@ -152,6 +155,7 @@ local function OnUnitEvent(f, event)
         if f.dotContainer then RefreshNativeDots(f) end -- nur den Container anstossen
         if f.buffs then RefreshPartyBuffs(f) end
         if f.hots then RefreshHots(f) end
+        if f.dispel then RefreshDispel(f) end
     end
 end
 

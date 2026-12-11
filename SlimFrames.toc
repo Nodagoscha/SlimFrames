@@ -18,6 +18,7 @@ ClassBars.lua
 ComboPoints.lua
 PartyBuffs.lua
 Hots.lua
+Dispel.lua
 Mover.lua
 UnitFrame.lua
 ClickCast.lua

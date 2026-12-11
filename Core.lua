@@ -13,7 +13,7 @@ local FONT = STANDARD_TEXT_FONT
 
 local HP_H, PP_H = 24, 5 -- Health- und Manabalken; PP_H ist auch die Dicke des oberen Balkens
 
-local defaults = { scale = 1, width = 220, classColor = true, classIcon = false, mirror = false, capStyle = "Schmal", names = true, tot = true }
+local defaults = { scale = 1, width = 220, classColor = true, classIcon = false, mirror = false, capStyle = "Schmal", names = true, tot = true, dispelBoxesAlways = true }
 
 -- Einstellungen. Bleibt immer dieselbe Tabelle (Init.lua kopiert die gespeicherten Werte
 -- hinein), damit jede Datei sie als local halten kann.
@@ -44,11 +44,11 @@ local TEST = {
     party1       = { name = "Tank", class = "WARRIOR", hp = 0.74, pp = 0.35, power = "RAGE", leader = true, motw = true },
     party2       = { name = "Magierin", class = "MAGE", hp = 0.55, pp = 0.90, far = true },
     party3       = { name = "Jaegerin", class = "HUNTER", hp = 1.00, pp = 0.60, power = "FOCUS", motw = true },
-    party4       = { name = "Schurke", class = "ROGUE", hp = 0.31, pp = 0.75, power = "ENERGY" },
+    party4       = { name = "Schurke", class = "ROGUE", hp = 0.31, pp = 0.75, power = "ENERGY", dispel = true },
 }
 
 local ORDER = { "player", "pet", "target", "targettarget", "focus", "party1", "party2", "party3", "party4", "party0" }
-local PARTY_GAP = 6 -- Abstand zwischen den Gruppenframes (Platz fuer die Druiden-HoT-Striche, Hots.lua)
+local PARTY_GAP = 4 -- Abstand zwischen den Gruppenframes
 
 -- w: Anteil von DB.width; cast: eigener Zauberbalken; pos: Standardposition; below: haengt unter diesem Frame
 local LAYOUT = {

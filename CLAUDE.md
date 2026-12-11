@@ -17,7 +17,7 @@ nennt - den lesen, statt die ganze Datei. Tabelle der Dateien: README.md, Abschn
   `party0` = ich in der Gruppe ist das "player"), `f.hp`, `f.pp`, `f.hpText`, `f.name`, `f.classIcon`, `f.caps` (Klammern + Symbole),
   optional `f.cast`, `f.threat`, `f.happy`, `f.raidIcon`, `f.leader`, `f.pvp`, `f.dots` (Testbalken),
   `f.dotContainers` (Blizzard AuraContainer), `f.buffs` (MdW/Satt), `f.herb` (Kraeutersuche),
-  `f.hots`, `f.combo` (Combopunkte, Target), `f.mover`.
+  `f.hots`, `f.dispel` (Liste der Entfluchen-Felder, sichere Buttons), `f.combo` (Combopunkte, Target), `f.mover`.
 
 ## Regeln
 - Health/Power/Cast-Werte nie verrechnen oder vergleichen (secret values), nur an StatusBars reichen;

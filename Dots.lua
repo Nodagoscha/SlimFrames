@@ -96,10 +96,11 @@ local function DotIconW(f)
     return f.dotNoIcon and 0 or (DOT_H + DOT_GAP)
 end
 
--- Inline: so breit wie die Balken im Frame; sonst zwischen den Klammer-Enden plus Icon davor
+-- Inline: so breit wie die Balken im Frame; sonst Icon + Balken zusammen zwischen den Klammer-Enden
+-- (links und rechts gleich weit eingerueckt)
 local function DotBarW(f)
     if f.dotInline then return FrameWidth(f.unit) - 2 end
-    return FrameWidth(f.unit) - 2 * CAP_INSET + DotIconW(f)
+    return FrameWidth(f.unit) - 2 * CAP_INSET
 end
 
 -- Wird von Blizzard fuer jeden neuen Balken aufgerufen: Icon links, Balken rechts (gespiegelt umgekehrt)
@@ -165,8 +166,8 @@ local function CreateContainer(f, filter, candidates, max, col)
             if f.dotInline then
                 c:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1) -- im Frame, direkt ueber der Health
             else
-                -- ueber dem Frame, Icon aussen
-                c:SetPoint("BOTTOMLEFT", f, "TOPLEFT", f.dotMirrored and CAP_INSET or CAP_INSET - DotIconW(f), DOT_GAP)
+                -- ueber dem Frame, Icon aussen am Balken, beides innerhalb der Klammer-Enden
+                c:SetPoint("BOTTOMLEFT", f, "TOPLEFT", CAP_INSET, DOT_GAP)
             end
         end,
         layout = function(c) LayoutContainer(f, c) end,
@@ -237,9 +238,11 @@ local function PlaceTestDots(f, m)
             bar:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1)
             bar:SetPoint("TOPRIGHT", f, "TOPRIGHT", -1, -1)
         else
+            -- wie die echten Balken: Icon + Balken zwischen den Klammer-Enden
             local y = DOT_GAP + (i - 1) * (DOT_H + DOT_GAP)
-            bar:SetPoint("BOTTOMLEFT", f, "TOPLEFT", CAP_INSET, y)
-            bar:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", -CAP_INSET, y)
+            local iw = DotIconW(f)
+            bar:SetPoint("BOTTOMLEFT", f, "TOPLEFT", CAP_INSET + (m and 0 or iw), y)
+            bar:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", -CAP_INSET - (m and iw or 0), y)
         end
         if m then
             bar.icon:SetPoint("LEFT", bar, "RIGHT", DOT_GAP, 0)

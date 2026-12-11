@@ -1,5 +1,6 @@
 -- SlimFrames: Einstellungsfenster (/slim) und Kontextmenue (Rechtsklick im Verschiebemodus)
---   OPTIONS: Ein/Aus-Optionen, die Fenster und Menue gemeinsam zeigen (gleiche Eintraege, gleiche Reihenfolge)
+--   OPTIONS: Ein/Aus-Optionen, die Fenster und Menue gemeinsam zeigen (gleiche Eintraege, gleiche Reihenfolge);
+--   optional enabled(): false = ausgegraut (nie verstecken)
 --   Bausteine: MakeCheck, MakeSlider, MakeMediaPicker (Schrift, Klammer-Form)
 --   BuildPanel, RefreshPanel, TogglePanel, OpenFrameMenu
 
@@ -11,6 +12,7 @@ local LayoutBlockCaps = ns.LayoutBlockCaps -- Party.lua
 local ApplyAll, ApplyMirrorAll = ns.ApplyAll, ns.ApplyMirrorAll -- Layout.lua
 local CenterFrame, MoveRoot, ResetAllPositions, ResetFramePosition = ns.CenterFrame, ns.MoveRoot, ns.ResetAllPositions, ns.ResetFramePosition -- Mover.lua
 local ApplyVisibility, EndModes, NotInCombat, SetTestMode, SetUnlocked, Update = ns.ApplyVisibility, ns.EndModes, ns.NotInCombat, ns.SetTestMode, ns.SetUnlocked, ns.Update -- UnitFrame.lua
+local HasDispel = ns.HasDispel -- Dispel.lua
 local GetClickSheetScale, IsClickSheetLocked, IsClickSheetShown = ns.GetClickSheetScale, ns.IsClickSheetLocked, ns.IsClickSheetShown -- ClickSheet.lua
 local SetClickSheetLocked, SetClickSheetScale, SetClickSheetShown = ns.SetClickSheetLocked, ns.SetClickSheetScale, ns.SetClickSheetShown -- ClickSheet.lua
 
@@ -49,6 +51,9 @@ local OPTIONS = {
     { label = "Spickzettel Feind", get = function() return IsClickSheetShown(1) end,
       set = function(v) SetClickSheetShown(1, v) end },
     { label = "Spickzettel fixieren", get = IsClickSheetLocked, set = SetClickSheetLocked },
+    -- Entfluchen (Dispel.lua): Felder neben den Frames immer zeigen oder nur beim Aufleuchten
+    { label = "Entfluchen-Felder immer", get = function() return DB.dispelBoxesAlways ~= false end,
+      set = function(v) DB.dispelBoxesAlways = v; UpdateAllFrames() end, enabled = HasDispel },
 }
 
 local function SetCapStyle(name)
@@ -61,7 +66,7 @@ end
 ------------------------------------------------------------------------
 -- Bausteine des Fensters
 ------------------------------------------------------------------------
-local function MakeCheck(parent, label, y, get, set)
+local function MakeCheck(parent, label, y, get, set, enabled)
     local b = CreateFrame("Button", nil, parent)
     b:SetSize(200, 20)
     b:SetPoint("TOPLEFT", 14, y)
@@ -73,7 +78,12 @@ local function MakeCheck(parent, label, y, get, set)
     fs:SetFont(FONT, 12, "")
     fs:SetPoint("LEFT", box, "RIGHT", 6, 0)
     fs:SetText(label)
-    b.Refresh = function() tick:SetShown(get()) end
+    b.Refresh = function()
+        local on = not enabled or enabled()
+        tick:SetShown(get())
+        fs:SetTextColor(on and 1 or 0.5, on and 1 or 0.5, on and 1 or 0.5)
+        b:SetEnabled(on) -- ausgegraut: Klick tut nichts
+    end
     b:SetScript("OnClick", function() set(not get()); b.Refresh() end)
     b.Refresh()
     return b
@@ -231,13 +241,13 @@ local function BuildPanel()
     -- Ein/Aus: zuerst die Modi, dann OPTIONS; je Zeile 24 px
     local y = -34
     panel.checks = {}
-    local function check(label, get, set)
-        panel.checks[#panel.checks + 1] = MakeCheck(panel, label, y, get, set)
+    local function check(label, get, set, enabled)
+        panel.checks[#panel.checks + 1] = MakeCheck(panel, label, y, get, set, enabled)
         y = y - 24
     end
     check("Frames verschieben", function() return S.unlocked end, SetUnlocked)
     check("Testmodus (Beispieldaten)", function() return S.testMode end, SetTestMode)
-    for _, o in ipairs(OPTIONS) do check(o.label, o.get, o.set) end
+    for _, o in ipairs(OPTIONS) do check(o.label, o.get, o.set, o.enabled) end
 
     y = y - 2
     MakeSlider(panel, "Groesse", y, 0.6, 1.6, 0.05,
@@ -304,7 +314,8 @@ local function OpenFrameMenu(f)
         reset:SetEnabled(DB.pos[MoveRoot(f).key] ~= nil)
         menu:CreateDivider()
         for _, o in ipairs(OPTIONS) do
-            menu:CreateCheckbox(o.label, o.get, function() o.set(not o.get()); RefreshPanel() end)
+            local c = menu:CreateCheckbox(o.label, o.get, function() o.set(not o.get()); RefreshPanel() end)
+            if o.enabled then c:SetEnabled(o.enabled()) end
         end
         for _, s in ipairs(CAP_STYLES) do
             menu:CreateRadio("Klammer: " .. s.name,
