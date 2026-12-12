@@ -56,30 +56,57 @@ local function SpellIcon(id)
     return GetSpellTexture and GetSpellTexture(id)
 end
 
--- Gelernt? IsPlayerSpell kennt bei Raengen nur die genaue ID, daher auch ueber den Namen
--- (GetSpellInfo mit Namen liefert nur Zauber aus dem eigenen Zauberbuch)
-local function Known(id)
+-- Namen aller gelernten Zauber im Zauberbuch (ohne "FutureSpell")
+local function BookNames()
+    local names = {}
+    local function add(id)
+        local n = type(id) == "number" and SpellName(id)
+        if n then names[n] = true end
+    end
+    if C_SpellBook and C_SpellBook.GetNumSpellBookSkillLines then
+        local bank = Enum.SpellBookSpellBank.Player
+        local SPELL = Enum.SpellBookItemType and Enum.SpellBookItemType.Spell
+        for t = 1, C_SpellBook.GetNumSpellBookSkillLines() do
+            local line = C_SpellBook.GetSpellBookSkillLineInfo(t)
+            if line then
+                for i = line.itemIndexOffset + 1, line.itemIndexOffset + line.numSpellBookItems do
+                    local info = C_SpellBook.GetSpellBookItemInfo(i, bank)
+                    if info and (not SPELL or info.itemType == SPELL) then add(info.spellID) end
+                end
+            end
+        end
+    elseif GetNumSpellTabs then
+        for t = 1, GetNumSpellTabs() do
+            local _, _, offset, num = GetSpellTabInfo(t)
+            for i = offset + 1, offset + num do
+                local kind, id = GetSpellBookItemInfo(i, BOOKTYPE_SPELL or "spell")
+                if kind == "SPELL" then add(id) end
+            end
+        end
+    end
+    return names
+end
+
+-- Gelernt? Erst die genaue ID, dann der Name im eigenen Zauberbuch (anderer Rang).
+-- Nicht ueber GetSpellInfo(Name): das liefert im neuen Client auch ungelernte Zauber.
+local function Known(id, book)
     if IsPlayerSpell then
         local ok, v = pcall(IsPlayerSpell, id)
         if ok and v then return true end
     end
+    if IsSpellKnown then
+        local ok, v = pcall(IsSpellKnown, id)
+        if ok and v then return true end
+    end
     local name = SpellName(id)
-    if not name then return false end
-    if C_Spell and C_Spell.GetSpellInfo then
-        local ok, info = pcall(C_Spell.GetSpellInfo, name)
-        if ok and info then return true end
-    end
-    if GetSpellInfo then
-        local ok, n = pcall(GetSpellInfo, name)
-        if ok and n then return true end
-    end
-    return false
+    return name ~= nil and book[name] == true
 end
 
 -- Bekannter Zauber eines Felds (ID) oder nil
-local function SlotSpell(slot)
+local function SlotSpell(slot, book)
+    book = book or BookNames()
     for _, id in ipairs(slot.ids) do
-        if Known(id) then return id end
+        if Known(id, book) then return id end
     end
 end
 
@@ -149,6 +176,7 @@ local function NewBox(f, slot, index, size)
     local box = CreateFrame("Button", nil, f, "SecureActionButtonTemplate")
     box:SetSize(size, size)
     box:SetFrameLevel(f:GetFrameLevel() + 3)
+    box:SetAttribute("useOnKeyDown", false) -- sonst verwirft der Button das Loslassen (CVar ActionButtonUseKeyDown)
     box:RegisterForClicks("AnyUp")
     box:SetAttribute("unit", f.unit)
     box.slot, box.index = slot, index
@@ -181,8 +209,9 @@ end
 
 -- Zauber der Felder setzen (nur ausserhalb des Kampfs): bekannt = Linksklick wirkt ihn auf die Einheit
 local function ApplySpells(f)
+    local book = BookNames()
     for _, box in ipairs(f.dispel) do
-        local id = SlotSpell(box.slot)
+        local id = SlotSpell(box.slot, book)
         local name = id and SpellName(id)
         box:SetAttribute("*type1", name and "spell" or nil)
         box:SetAttribute("*spell1", name)
@@ -246,6 +275,7 @@ end
 -- Neuer Zauber gelernt: Felder neu belegen (im Kampf: danach)
 local ev = CreateFrame("Frame")
 pcall(ev.RegisterEvent, ev, "LEARNED_SPELL_IN_TAB")
+pcall(ev.RegisterEvent, ev, "SPELLS_CHANGED") -- neuer Client; auch nach dem Login
 ev:RegisterEvent("PLAYER_REGEN_ENABLED")
 ev:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_REGEN_ENABLED" and not pending then return end
