@@ -88,12 +88,12 @@ end
 
 local function SlotOnEnter(self)
     local b = self.b
+    if not b and not IsReserved(self.mod, self.k) then return end -- leeres Feld: kein Tooltip
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     if IsReserved(self.mod, self.k) then GameTooltip:SetText("Fest: " .. RESERVED[self.k.key])
     elseif b and b.kind == "spell" then SetSpellTooltip(b.id)
     elseif b and b.kind == "item" then GameTooltip:SetItemByID(b.id)
-    elseif b then GameTooltip:SetText(b.name) GameTooltip:AddLine("Makro", 1, 1, 1)
-    else GameTooltip:SetText("frei", 0.6, 0.6, 0.6) end
+    else GameTooltip:SetText(b.name) GameTooltip:AddLine("Makro", 1, 1, 1) end
     if self.higher then
         GameTooltip:AddLine("Hoeherer Rang im Zauberbuch: Rang " .. self.higher, 1, 0.2, 0.2)
     end
