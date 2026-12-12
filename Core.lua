@@ -37,7 +37,8 @@ local TEST = {
     target       = { name = "Trainingsattrappe", hp = 0.62, pp = 0.40, reaction = 2, cast = 0.6, raidIcon = 8, elite = true, skull = true,
                      threat = 72, threatStatus = 1,
                      dots = { { "Interface\\Icons\\Ability_Hunter_Quickshot", 0.70 },     -- Schlangenbiss
-                              { "Interface\\Icons\\Ability_Hunter_SniperShot", 0.35 } } }, -- Mal des Jaegers
+                              { "Interface\\Icons\\Ability_Hunter_SniperShot", 0.35 },   -- Mal des Jaegers
+                              { "Interface\\Icons\\Ability_Druid_Lacerate", 0.85, 3 } } }, -- Aufschlitzen, 3 Stapel
     targettarget = { name = "Heiler", class = "PRIEST", hp = 0.93, pp = 0.80 },
     pet          = { name = "Begleiter", hp = 0.80, pp = 0.50, power = "FOCUS", happiness = 3 },
     focus        = { name = "Fokus-Gegner", hp = 0.45, pp = 0.25, reaction = 4, cast = 0.3 },

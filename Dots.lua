@@ -6,13 +6,16 @@
 --     f.dotGroups     { { candidates, color }, ... } - ein Container je Gruppe (Jaeger-Aspekte)
 --     f.dotColor/f.dotMax/f.dotH, f.dotInline (im Frame ueber der Health), f.dotNoIcon,
 --     f.dotStatic (Aura ohne Laufzeit: voller Balken), f.dotMirrored (beim Anlegen festgelegt)
+--   Stapel (Aufschlitzen, Ruestung zerreissen, Blitzschlagschild ...): Zahl im Balken neben dem Icon;
+--   Blizzard schreibt sie (SetApplicationCount), die Anzahl selbst lesen wir nie (secret).
 --   CreateNativeDots, LayoutNativeDots, RefreshNativeDots; Testmodus: CreateTestDots, PlaceTestDots
 --   Gemeinsam fuer alle AuraContainer: NewAuraContainer, NewHolderContainer (ein Element im Halter,
 --   PartyBuffs.lua/Hots.lua), PokeContainer, DurationOptions
 
 local ADDON, ns = ...
 local FrameWidth = ns.FrameWidth -- Core.lua
-local AddBarBg, CAP_INSET, RolePath = ns.AddBarBg, ns.CAP_INSET, ns.RolePath -- Media.lua
+local DB = ns.DB -- Core.lua
+local AddBarBg, CAP_INSET, RolePath, FontPath = ns.AddBarBg, ns.CAP_INSET, ns.RolePath, ns.FontPath -- Media.lua
 
 ------------------------------------------------------------------------
 -- Die Aura-API ist im Kampf fuer Addons gesperrt ("Auras cannot be accessed when secret
@@ -91,6 +94,15 @@ local function PokeContainer(c)
     if c.UpdateAllAuras then pcall(c.UpdateAllAuras, c) end
 end
 
+-- Stapel-Zahl im Balken, am Ende beim Icon (gespiegelt rechts); auch die Testbalken
+local function AddCountText(bar, m)
+    local fs = bar:CreateFontString(nil, "OVERLAY")
+    fs:SetFont(FontPath(DB.font), 9, "OUTLINE")
+    fs:SetPoint(m and "RIGHT" or "LEFT", bar, m and "RIGHT" or "LEFT", m and -1 or 1, 0)
+    fs:SetJustifyH(m and "RIGHT" or "LEFT")
+    return fs
+end
+
 -- Platz fuer Icon + Abstand vor dem Balken
 local function DotIconW(f)
     return f.dotNoIcon and 0 or (DOT_H + DOT_GAP)
@@ -136,6 +148,8 @@ local function StyleDotButtonRaw(button, f, col)
     -- erst alles selbst einstellen, dann an Blizzard uebergeben
     button:SetIcon(icon)
     if not f.dotStatic then button:SetDurationBar(bar, DurationOptions()) end
+    -- leere Optionen, kein Formatierer: der liefe im Client auf einer secret Zahl
+    if button.SetApplicationCount then pcall(button.SetApplicationCount, button, AddCountText(bar, m), {}) end
     if button.SetMouseClickEnabled then button:SetMouseClickEnabled(false) end
 end
 
@@ -222,6 +236,7 @@ local function CreateTestDots(f, count)
         bar.icon:SetSize(DOT_H, DOT_H)
         bar.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         if f.dotNoIcon then bar.icon:SetAlpha(0) end
+        bar.count = AddCountText(bar, false) -- Lage setzt PlaceTestDots
         bar:Hide()
         f.dots[i] = bar
     end
@@ -249,6 +264,8 @@ local function PlaceTestDots(f, m)
         else
             bar.icon:SetPoint("RIGHT", bar, "LEFT", -DOT_GAP, 0)
         end
+        bar.count:ClearAllPoints()
+        bar.count:SetPoint(m and "RIGHT" or "LEFT", bar, m and "RIGHT" or "LEFT", m and -1 or 1, 0)
         bar:SetReverseFill(m)
     end
 end

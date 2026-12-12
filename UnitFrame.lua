@@ -71,6 +71,7 @@ local function UpdateTest(f)
             if t then
                 bar.icon:SetTexture(t[1])
                 SetFraction(bar, t[2])
+                bar.count:SetText(t[3] or "") -- Stapel
                 bar:Show()
             else
                 bar:Hide()
