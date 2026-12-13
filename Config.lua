@@ -48,7 +48,10 @@ local OPTIONS = {
     end },
     -- Eigene Plakette fuer das Ziel (TargetPlate.lua)
     { label = "Eigene Ziel-Plakette", get = function() return DB.targetPlate ~= false end,
-      set = function(v) DB.targetPlate = v; RefreshTargetPlate() end },
+      set = function(v) DB.targetPlate = v; RefreshTargetPlate(); ns.RefreshPanel() end }, -- Text-Eintrag grau/aktiv
+    { label = "Ziel-Plakette: Name und Stufe", get = function() return DB.targetPlateText ~= false end,
+      set = function(v) DB.targetPlateText = v; RefreshTargetPlate() end,
+      enabled = function() return DB.targetPlate ~= false end },
     -- Spickzettel der Klick-Zauber (je Charakter, ClickSheet.lua)
     { label = "Spickzettel Freund", get = function() return IsClickSheetShown(0) end,
       set = function(v) SetClickSheetShown(0, v) end },

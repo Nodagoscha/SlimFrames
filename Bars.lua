@@ -223,3 +223,5 @@ ns.UpdateThreat = UpdateThreat
 ns.UnitClassToken = UnitClassToken
 ns.SetClassIcon = SetClassIcon
 ns.UpdateIdentity = UpdateIdentity
+ns.IsElite = IsElite -- TargetPlate.lua
+ns.IsSkull = IsSkull

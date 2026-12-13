@@ -3,8 +3,10 @@
 --   Player-Frame (ClassBars.lua) nutzen denselben Weg. Steuerung ueber Felder am Frame:
 --     f.dotFilter     Aura-Filter (Standard "HARMFUL|PLAYER")
 --     f.dotCandidates candidateFilters (Standard: DOT_EXCLUDE ausschliessen)
---     f.dotGroups     { { candidates, color }, ... } - ein Container je Gruppe (Jaeger-Aspekte)
---     f.dotColor/f.dotMax/f.dotH (Hoehe von Balken und Icon), f.dotInline (im Frame ueber der Health), f.dotNoIcon,
+--     f.dotGroups     { { candidates, color, h=, noIcon=, max=, y= }, ... } - ein Container je Gruppe
+--                     (Jaeger-Aspekte; Feenfeuer auf der Ziel-Plakette). h/noIcon/max ersetzen fuer diese
+--                     Gruppe dotH/dotNoIcon/dotMax, y hebt sie an (sonst liegen alle uebereinander)
+--     f.dotColor/f.dotMax/f.dotH (Hoehe von Balken und Icon), f.dotGap (Abstand), f.dotInline (im Frame ueber der Health), f.dotNoIcon,
 --     f.dotStatic (Aura ohne Laufzeit: voller Balken), f.dotMirrored (beim Anlegen festgelegt),
 --     f.dotW (Breite Icon + Balken statt Frame-Breite), f.dotInset (Einrueckung statt CAP_INSET;
 --     beides fuer die Ziel-Plakette, TargetPlate.lua)
@@ -105,9 +107,12 @@ local function AddCountText(bar, m)
     return fs
 end
 
+-- Abstand zwischen Icon und Balken und zwischen den Balken (f.dotGap, sonst DOT_GAP)
+local function Gap(f) return f.dotGap or DOT_GAP end
+
 -- Platz fuer Icon + Abstand vor dem Balken
 local function DotIconW(f)
-    return f.dotNoIcon and 0 or ((f.dotH or DOT_H) + DOT_GAP)
+    return f.dotNoIcon and 0 or ((f.dotH or DOT_H) + Gap(f))
 end
 
 -- Inline: so breit wie die Balken im Frame; sonst Icon + Balken zusammen zwischen den Klammer-Enden
@@ -138,10 +143,10 @@ local function StyleDotButtonRaw(button, f, col)
     if f.dotNoIcon then
         bar:SetAllPoints(button)
     elseif m then
-        bar:SetPoint("TOPRIGHT", icon, "TOPLEFT", -DOT_GAP, 0)
+        bar:SetPoint("TOPRIGHT", icon, "TOPLEFT", -Gap(f), 0)
         bar:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT")
     else
-        bar:SetPoint("TOPLEFT", icon, "TOPRIGHT", DOT_GAP, 0)
+        bar:SetPoint("TOPLEFT", icon, "TOPRIGHT", Gap(f), 0)
         bar:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT")
     end
     bar:SetReverseFill(m == true) -- nil (nie gesetzt) waere ein Fehler und braeche den Rest ab
@@ -162,7 +167,7 @@ local function LayoutContainer(f, c)
     c:SetSize(w, h)
     c:SetAuraGroupLayout(DOT_GROUP, {
         elementWidth = w, elementHeight = h,
-        elementSpacing = DOT_GAP, lineSpacing = DOT_GAP,
+        elementSpacing = Gap(f), lineSpacing = Gap(f),
     })
     c:SetFlowLayoutAnchorPoint("BOTTOMLEFT")
     local fd = AnchorUtil and AnchorUtil.FlowDirection
@@ -171,24 +176,27 @@ local function LayoutContainer(f, c)
 end
 
 local function LayoutNativeDots(f)
-    for _, c in ipairs(f.dotContainers or {}) do LayoutContainer(f, c) end
+    for _, c in ipairs(f.dotContainers or {}) do LayoutContainer(c.slimCfg or f, c) end
 end
 
--- Ein Container der Aura-Balken; nil, wenn der Client ihn nicht kennt oder das Einrichten scheitert
-local function CreateContainer(f, filter, candidates, max, col)
-    return NewAuraContainer({
+-- Ein Container der Aura-Balken; nil, wenn der Client ihn nicht kennt oder das Einrichten scheitert.
+-- f: Frame (Eltern, Einheit), o: Einstellungen der Gruppe (liest alles Uebrige aus f)
+local function CreateContainer(f, o, filter, candidates, max, col)
+    local c = NewAuraContainer({
         parent = f, unit = f.unit, group = DOT_GROUP, filter = filter, max = max, candidates = candidates,
-        init = function(button) StyleDotButtonRaw(button, f, col) end,
+        init = function(button) StyleDotButtonRaw(button, o, col) end,
         place = function(c)
-            if f.dotInline then
+            if o.dotInline then
                 c:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1) -- im Frame, direkt ueber der Health
             else
                 -- ueber dem Frame, Icon aussen am Balken, beides innerhalb der Klammer-Enden
-                c:SetPoint("BOTTOMLEFT", f, "TOPLEFT", f.dotInset or CAP_INSET, DOT_GAP)
+                c:SetPoint("BOTTOMLEFT", f, "TOPLEFT", o.dotInset or CAP_INSET, Gap(o) + (o.dotY or 0))
             end
         end,
-        layout = function(c) LayoutContainer(f, c) end,
+        layout = function(c) LayoutContainer(o, c) end,
     })
+    if c then c.slimCfg = o end
+    return c
 end
 
 -- Container anlegen (je Gruppe einer, alle an derselben Stelle uebereinander)
@@ -199,7 +207,9 @@ local function CreateNativeDots(f)
     }
     f.dotContainers = {}
     for _, g in ipairs(groups) do
-        local c = CreateContainer(f, filter, g[1], f.dotMax or MAX_DOTS, g[2])
+        -- Einstellungen dieser Gruppe; was sie nicht nennt, kommt vom Frame
+        local o = setmetatable({ dotH = g.h, dotNoIcon = g.noIcon, dotY = g.y }, { __index = f })
+        local c = CreateContainer(f, o, filter, g[1], g.max or f.dotMax or MAX_DOTS, g[2])
         if c then f.dotContainers[#f.dotContainers + 1] = c end
     end
     f.dotContainer = f.dotContainers[1] -- nil = keine Aura-Balken an diesem Frame
@@ -257,15 +267,15 @@ local function PlaceTestDots(f, m)
             bar:SetPoint("TOPRIGHT", f, "TOPRIGHT", -1, -1)
         else
             -- wie die echten Balken: Icon + Balken zwischen den Klammer-Enden
-            local y = DOT_GAP + (i - 1) * ((f.dotH or DOT_H) + DOT_GAP)
+            local y = Gap(f) + (i - 1) * ((f.dotH or DOT_H) + Gap(f))
             local iw = DotIconW(f)
             bar:SetPoint("BOTTOMLEFT", f, "TOPLEFT", CAP_INSET + (m and 0 or iw), y)
             bar:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", -CAP_INSET - (m and iw or 0), y)
         end
         if m then
-            bar.icon:SetPoint("LEFT", bar, "RIGHT", DOT_GAP, 0)
+            bar.icon:SetPoint("LEFT", bar, "RIGHT", Gap(f), 0)
         else
-            bar.icon:SetPoint("RIGHT", bar, "LEFT", -DOT_GAP, 0)
+            bar.icon:SetPoint("RIGHT", bar, "LEFT", -Gap(f), 0)
         end
         bar.count:ClearAllPoints()
         bar.count:SetPoint(m and "RIGHT" or "LEFT", bar, m and "RIGHT" or "LEFT", m and -1 or 1, 0)
@@ -282,3 +292,5 @@ ns.LayoutNativeDots = LayoutNativeDots
 ns.RefreshNativeDots = RefreshNativeDots
 ns.CreateTestDots = CreateTestDots
 ns.PlaceTestDots = PlaceTestDots
+ns.DOT_EXCLUDE = DOT_EXCLUDE -- TargetPlate.lua
+ns.DOT_COLOR = DOT_COLOR

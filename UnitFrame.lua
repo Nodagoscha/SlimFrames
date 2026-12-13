@@ -18,6 +18,7 @@ local CreateComboBar, RefreshCombo = ns.CreateComboBar, ns.RefreshCombo -- Combo
 local RefreshHerbMark, RefreshPartyBuffs = ns.RefreshHerbMark, ns.RefreshPartyBuffs -- PartyBuffs.lua
 local RefreshHots = ns.RefreshHots -- Hots.lua
 local RefreshDispel = ns.RefreshDispel -- Dispel.lua
+local RefreshTargetPlate = ns.RefreshTargetPlate -- TargetPlate.lua
 local CreateMover = ns.CreateMover -- Mover.lua
 
 -- Wert (0..1) an einen eigenen Balken
@@ -350,6 +351,7 @@ local function ApplyVisibility()
         end
     end
     LayoutBlockCaps() -- Test-/Verschiebemodus zeigt alle 4 Gruppenframes
+    RefreshTargetPlate() -- Testmodus: Ziel-Plakette mit Beispielwerten
 end
 
 local function NotInCombat()
