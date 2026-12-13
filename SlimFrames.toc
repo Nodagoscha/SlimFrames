@@ -16,6 +16,7 @@ Dots.lua
 Layout.lua
 ClassBars.lua
 ComboPoints.lua
+TargetPlate.lua
 PartyBuffs.lua
 Hots.lua
 Dispel.lua

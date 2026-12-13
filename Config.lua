@@ -12,6 +12,7 @@ local LayoutBlockCaps = ns.LayoutBlockCaps -- Party.lua
 local ApplyAll, ApplyMirrorAll = ns.ApplyAll, ns.ApplyMirrorAll -- Layout.lua
 local CenterFrame, MoveRoot, ResetAllPositions, ResetFramePosition = ns.CenterFrame, ns.MoveRoot, ns.ResetAllPositions, ns.ResetFramePosition -- Mover.lua
 local ApplyVisibility, EndModes, NotInCombat, SetTestMode, SetUnlocked, Update = ns.ApplyVisibility, ns.EndModes, ns.NotInCombat, ns.SetTestMode, ns.SetUnlocked, ns.Update -- UnitFrame.lua
+local RefreshTargetPlate = ns.RefreshTargetPlate -- TargetPlate.lua
 local HasDispel = ns.HasDispel -- Dispel.lua
 local GetClickSheetScale, IsClickSheetLocked, IsClickSheetShown = ns.GetClickSheetScale, ns.IsClickSheetLocked, ns.IsClickSheetShown -- ClickSheet.lua
 local SetClickSheetLocked, SetClickSheetScale, SetClickSheetShown = ns.SetClickSheetLocked, ns.SetClickSheetScale, ns.SetClickSheetShown -- ClickSheet.lua
@@ -45,6 +46,9 @@ local OPTIONS = {
         DB.tot = v
         ApplyVisibility()
     end },
+    -- Ressource/Combopunkte an der Namensplakette des Ziels (TargetPlate.lua)
+    { label = "Leiste an Ziel-Plakette", get = function() return DB.targetPlate ~= false end,
+      set = function(v) DB.targetPlate = v; RefreshTargetPlate() end },
     -- Spickzettel der Klick-Zauber (je Charakter, ClickSheet.lua)
     { label = "Spickzettel Freund", get = function() return IsClickSheetShown(0) end,
       set = function(v) SetClickSheetShown(0, v) end },

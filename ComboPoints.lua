@@ -4,7 +4,8 @@
 --   Andere Klassen bekommen keine Leiste. Testmodus: 3 von 5 (auch Druide ausserhalb der Katze).
 --   Die Punkte koennten secret sein: nichts verrechnet. Jedes Segment ist eine StatusBar mit
 --   Min/Max i-1..i, alle bekommen denselben Wert -> gefuellt, sobald Punkt i erreicht ist.
---   CreateComboBar(f) (CreateUnitFrame, nur Target), RefreshCombo(f) (Update)
+--   CreateComboBar(f) (CreateUnitFrame, nur Target), RefreshCombo(f) (Update);
+--   HasCombo, ComboWanted, SetLiveCombo(c), COMBO_COLOR auch fuer die Ziel-Plakette (TargetPlate.lua)
 
 local ADDON, ns = ...
 local S = ns.state
@@ -85,3 +86,7 @@ end
 -- fuer die anderen Dateien
 ns.CreateComboBar = CreateComboBar
 ns.RefreshCombo = RefreshCombo
+ns.HasCombo = HasCombo -- TargetPlate.lua
+ns.ComboWanted = Wanted
+ns.SetLiveCombo = LivePoints
+ns.COMBO_COLOR = COLOR
