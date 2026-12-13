@@ -4,8 +4,10 @@
 --     f.dotFilter     Aura-Filter (Standard "HARMFUL|PLAYER")
 --     f.dotCandidates candidateFilters (Standard: DOT_EXCLUDE ausschliessen)
 --     f.dotGroups     { { candidates, color }, ... } - ein Container je Gruppe (Jaeger-Aspekte)
---     f.dotColor/f.dotMax/f.dotH, f.dotInline (im Frame ueber der Health), f.dotNoIcon,
---     f.dotStatic (Aura ohne Laufzeit: voller Balken), f.dotMirrored (beim Anlegen festgelegt)
+--     f.dotColor/f.dotMax/f.dotH (Hoehe von Balken und Icon), f.dotInline (im Frame ueber der Health), f.dotNoIcon,
+--     f.dotStatic (Aura ohne Laufzeit: voller Balken), f.dotMirrored (beim Anlegen festgelegt),
+--     f.dotW (Breite Icon + Balken statt Frame-Breite), f.dotInset (Einrueckung statt CAP_INSET;
+--     beides fuer die Ziel-Plakette, TargetPlate.lua)
 --   Stapel (Aufschlitzen, Ruestung zerreissen, Blitzschlagschild ...): Zahl im Balken neben dem Icon;
 --   Blizzard schreibt sie (SetApplicationCount), die Anzahl selbst lesen wir nie (secret).
 --   CreateNativeDots, LayoutNativeDots, RefreshNativeDots; Testmodus: CreateTestDots, PlaceTestDots
@@ -105,12 +107,13 @@ end
 
 -- Platz fuer Icon + Abstand vor dem Balken
 local function DotIconW(f)
-    return f.dotNoIcon and 0 or (DOT_H + DOT_GAP)
+    return f.dotNoIcon and 0 or ((f.dotH or DOT_H) + DOT_GAP)
 end
 
 -- Inline: so breit wie die Balken im Frame; sonst Icon + Balken zusammen zwischen den Klammer-Enden
 -- (links und rechts gleich weit eingerueckt)
 local function DotBarW(f)
+    if f.dotW then return f.dotW end
     if f.dotInline then return FrameWidth(f.unit) - 2 end
     return FrameWidth(f.unit) - 2 * CAP_INSET
 end
@@ -122,7 +125,7 @@ local function StyleDotButtonRaw(button, f, col)
     button:SetAlpha(1)
     local m = f.dotMirrored
     local icon = button:CreateTexture(nil, "ARTWORK")
-    if f.dotNoIcon then icon:SetSize(1, 1) else icon:SetSize(DOT_H, DOT_H) end
+    if f.dotNoIcon then icon:SetSize(1, 1) else icon:SetSize(f.dotH or DOT_H, f.dotH or DOT_H) end
     icon:SetPoint(m and "RIGHT" or "LEFT")
     icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     icon:SetAlpha(f.dotNoIcon and 0 or 1) -- Blizzard braucht ein Icon, ohne Icon unsichtbar
@@ -141,7 +144,7 @@ local function StyleDotButtonRaw(button, f, col)
         bar:SetPoint("TOPLEFT", icon, "TOPRIGHT", DOT_GAP, 0)
         bar:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT")
     end
-    bar:SetReverseFill(m)
+    bar:SetReverseFill(m == true) -- nil (nie gesetzt) waere ein Fehler und braeche den Rest ab
     AddBarBg(bar, role)
     bar:SetMinMaxValues(0, 1); bar:SetValue(f.dotStatic and 1 or 0)
     bar:Show()
@@ -181,7 +184,7 @@ local function CreateContainer(f, filter, candidates, max, col)
                 c:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1) -- im Frame, direkt ueber der Health
             else
                 -- ueber dem Frame, Icon aussen am Balken, beides innerhalb der Klammer-Enden
-                c:SetPoint("BOTTOMLEFT", f, "TOPLEFT", CAP_INSET, DOT_GAP)
+                c:SetPoint("BOTTOMLEFT", f, "TOPLEFT", f.dotInset or CAP_INSET, DOT_GAP)
             end
         end,
         layout = function(c) LayoutContainer(f, c) end,
@@ -233,7 +236,7 @@ local function CreateTestDots(f, count)
         bar:SetHeight(f.dotH or DOT_H)
         AddBarBg(bar, bar.slimRole)
         bar.icon = bar:CreateTexture(nil, "ARTWORK")
-        bar.icon:SetSize(DOT_H, DOT_H)
+        bar.icon:SetSize(f.dotH or DOT_H, f.dotH or DOT_H)
         bar.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         if f.dotNoIcon then bar.icon:SetAlpha(0) end
         bar.count = AddCountText(bar, false) -- Lage setzt PlaceTestDots
@@ -254,7 +257,7 @@ local function PlaceTestDots(f, m)
             bar:SetPoint("TOPRIGHT", f, "TOPRIGHT", -1, -1)
         else
             -- wie die echten Balken: Icon + Balken zwischen den Klammer-Enden
-            local y = DOT_GAP + (i - 1) * (DOT_H + DOT_GAP)
+            local y = DOT_GAP + (i - 1) * ((f.dotH or DOT_H) + DOT_GAP)
             local iw = DotIconW(f)
             bar:SetPoint("BOTTOMLEFT", f, "TOPLEFT", CAP_INSET + (m and 0 or iw), y)
             bar:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", -CAP_INSET - (m and iw or 0), y)

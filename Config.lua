@@ -46,8 +46,8 @@ local OPTIONS = {
         DB.tot = v
         ApplyVisibility()
     end },
-    -- Ressource/Combopunkte an der Namensplakette des Ziels (TargetPlate.lua)
-    { label = "Leiste an Ziel-Plakette", get = function() return DB.targetPlate ~= false end,
+    -- Eigene Plakette fuer das Ziel (TargetPlate.lua)
+    { label = "Eigene Ziel-Plakette", get = function() return DB.targetPlate ~= false end,
       set = function(v) DB.targetPlate = v; RefreshTargetPlate() end },
     -- Spickzettel der Klick-Zauber (je Charakter, ClickSheet.lua)
     { label = "Spickzettel Freund", get = function() return IsClickSheetShown(0) end,
