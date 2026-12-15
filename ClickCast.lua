@@ -28,6 +28,7 @@
 --   Secure      EnterSnippet/WrapFrames (Hover-Bindung Bild auf/ab), Attributnamen (Suffix, AttrNames),
 --               SetSlot, Feind je Form (Token, HarmSet, SelfSpell, IsCastForm/HarmForm, FormOverrides, AnyHarm, MeleeSpell, Entry, HarmMacro, NoForm, HarmList, HarmSlot), ApplySet
 --   Ins Leere   VoidAction (Makrotext, nur Feind), VoidFeedback (Meldung ohne Treffer), ApplyVoid; danach ApplyBindings (alles anwenden, Kampf -> pending)
+--   Spickzettel SheetAction (was ein Klick aufs Feld wirkt; vor ApplyBindings)
 --   Belegen     SetClickBinding, DropCursor (fuer den Spickzettel)
 --   Diagnose    /slim clickdebug: PreClick-Hook (DebugResolve: Form, Feind-Umlenkung, was das Makro waehlt),
 --               Fehlermeldungen, Formwechsel und Zauber im Chat
@@ -456,6 +457,19 @@ local function ApplyVoid()
     end
 end
 
+-- Klick auf ein Feld im Spickzettel (ClickSheet.lua): was der Feld-Button ausloest -> Attribut
+-- ("macro" = Makroname, "macrotext"), Wert; nil = nichts. Feind wie ins Leere (feindliches Ziel,
+-- je Form ueber [form:n]/[noform], wirkt also auch nach Formwechsel im Kampf); Freund wie die
+-- Aktionsleiste (/use ohne Einheit: freundliches Ziel, sonst Selbstzauber nach WoW-Einstellung)
+local function SheetAction(harm, id)
+    if harm then return VoidAction(CDB.forms[0][id], FormOverrides(id)) end
+    local b = CDB.bind[id]
+    if not b then return nil end
+    if b.kind == "macro" then return "macro", b.name end
+    local t = Token(b)
+    if t then return "macrotext", "/use " .. t end
+end
+
 -- Alle Bindungen auf alle Klick-Frames legen (nur ausserhalb des Kampfs)
 local function ApplyBindings()
     if InCombatLockdown() then pending = true return end
@@ -651,5 +665,7 @@ ns.ClickDropCursor = DropCursor
 ns.ClickPickupBinding = PickupBinding
 ns.ClickDB = ClickDB
 ns.ClickHarmForm = HarmForm
+ns.ClickSheetAction = SheetAction
+ns.ClickVoidFeedback = VoidFeedback
 ns.SetupClickCast = SetupClickCast
 ns.ToggleClickDebug = ToggleClickDebug

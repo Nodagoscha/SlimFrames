@@ -9,6 +9,10 @@
 --   aktiv (Autoangriff, Form, vorgemerkter Zauber), Anzahl bei Gegenstaenden. Makros zaehlen als
 --   ihr Zauber/Gegenstand. Rotes "!" mit weissem Rand oben links: hoeherer Rang im Zauberbuch (nur bei offenem
 --   Zauberbuch, RefreshRanks; Haken an SpellBookFrame/PlayerSpellsFrame, HookBooks).
+--   Klickbar: Linksklick auf ein Feld wirkt die Belegung (sichere Buttons, auch im Kampf; ClickSheetAction):
+--   Feind aufs feindliche Ziel in der aktuellen Form (wie ins Leere, rote Meldung ohne Treffer),
+--   Freund wie die Aktionsleiste (freundliches Ziel, sonst Selbstzauber). Attribute nur ausserhalb
+--   des Kampfs (ApplyCast); im Kampf gesperrt: Verschieben, Ein-/Ausblenden, Fixieren, Groesse.
 --   Belegen: hineinziehen oder mit Zauber am Cursor anklicken = belegen (tauscht),
 --   herausziehen = aufnehmen, Rechtsklick = leeren. Feind-Felder schreiben in die aktuelle Form
 --   (0 = Normalgestalt). Symbol ueberfahren zeigt den Tooltip, Ziehen am Hintergrund verschiebt.
@@ -24,7 +28,7 @@
 --   GetClickSheetScale/SetClickSheetScale (Icongroesse als Faktor; Optionen, Config.lua),
 --   RefreshClickSheet() ruft ClickCast.lua nach jeder Aenderung (ueber ns, wird spaeter geladen)
 --
--- Inhalt: Hilfen (Label, FormName) - Felder (Locked, SlotOnEnter, Belegen: Target/Drop/Take/Clear, Chrome, CreateSlot) - Zustand wie Aktionsleiste
+-- Inhalt: Hilfen (Label, FormName) - Felder (Locked, SlotOnEnter, Belegen: Target/Drop/Take/Clear, ApplyCast, Chrome, CreateSlot) - Zustand wie Aktionsleiste
 --   (Resolve, UsableRaw, RefreshUsable, RefreshCooldowns, RefreshActive, RefreshRange, RefreshCounts), Rang-Warnung (RankOf, BookRanks, RefreshRanks, HookBooks) - Refresh -
 --   Layout (Groesse/Lage nach ICON), Build (Hub fuer Ereignisse + zwei Fenster) - Toggle/Setup/Optionen (ApplyLock, Scale)
 
@@ -38,6 +42,8 @@ local BindingIcon, SpellName, ClickDB = ns.ClickBindingIcon, ns.ClickSpellName, 
 local SetSpellTooltip, SpellSubtext = ns.ClickSetSpellTooltip, ns.ClickSpellSubtext -- ClickCast.lua
 local SetClickBinding, DropCursor = ns.SetClickBinding, ns.ClickDropCursor -- ClickCast.lua
 local PickupBinding, HarmForm = ns.ClickPickupBinding, ns.ClickHarmForm -- ClickCast.lua
+local SheetAction, VoidFeedback = ns.ClickSheetAction, ns.ClickVoidFeedback -- ClickCast.lua
+local NotInCombat = ns.NotInCombat -- UnitFrame.lua
 
 -- Vorerst nur diese Tasten im Zettel (Links, Rechts, Seite hinten, Mitte bleiben weg);
 -- Reihenfolge wie in KEYS
@@ -129,7 +135,41 @@ local function Clear(s)
     SetClickBinding(Target(s)) -- ohne Bindung = leeren
 end
 
-local function StartMove(win) win:StartMoving() end
+-- Klick wirkt die Belegung: Attribute des sicheren Feld-Buttons (nur ausserhalb des Kampfs).
+-- "*": mit jedem Modifier - das Feld steht ja schon in der Spalte seines Modifiers
+local function ApplyCast(s)
+    if InCombatLockdown() then return end
+    local attr, value
+    if not IsReserved(s.mod, s.k) then attr, value = SheetAction(s.harm, s.id) end
+    s:SetAttribute("*type1", attr and "macro" or nil)
+    s:SetAttribute("*macro1", attr == "macro" and value or nil)
+    s:SetAttribute("*macrotext1", attr == "macrotext" and value or nil)
+end
+
+-- Linksklick mit etwas am Cursor = belegen statt wirken: vor dem Klick die Wirkung abschalten,
+-- danach belegen (SetClickBinding setzt die Attribute neu; ApplyCast falls nichts belegt wurde).
+-- Belegen geht nur ausserhalb des Kampfs; im Kampf wirkt der Klick wie immer
+local function SlotPreClick(self)
+    if InCombatLockdown() or not GetCursorInfo() then return end
+    self:SetAttribute("*type1", nil)
+    self.dropOnClick = true
+end
+
+local function SlotPostClick(self, button)
+    if self.dropOnClick then
+        self.dropOnClick = nil
+        Drop(self)
+        ApplyCast(self)
+    elseif self.harm then
+        VoidFeedback(self, button) -- Feind ohne Treffer: rote Meldung mit Grund
+    end
+end
+
+-- Fenster mit sicheren Feldern: im Kampf nicht verschiebbar
+local function StartMove(win)
+    if InCombatLockdown() then return end
+    win:StartMoving()
+end
 local function StopMove(win)
     win:StopMovingOrSizing()
     local p, _, rp, x, y = win:GetPoint()
@@ -143,8 +183,11 @@ local function Chrome(region)
 end
 
 local function CreateSlot(win, mod, k, harm)
-    local s = CreateFrame("Frame", nil, win)
+    -- sicherer Button: Linksklick wirkt die Belegung (ApplyCast)
+    local s = CreateFrame("Button", nil, win, "SecureActionButtonTemplate")
     s.mod, s.k, s.harm, s.id = mod, k, harm, SlotId(mod, k)
+    s:SetAttribute("useOnKeyDown", false) -- beim Loslassen, wie die Frames
+    s:RegisterForClicks("LeftButtonUp")
     local bg = Chrome(s:CreateTexture(nil, "BACKGROUND"))
     bg:SetAllPoints()
     bg:SetColorTexture(0, 0, 0, 0.8)
@@ -162,6 +205,8 @@ local function CreateSlot(win, mod, k, harm)
     s.active:SetTexture("Interface\\Buttons\\CheckButtonHilight")
     s.active:SetBlendMode("ADD")
     s.active:Hide()
+    -- Hervorhebung beim Ueberfahren, wie auf der Aktionsleiste
+    s:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
     -- Anzahl (Gegenstaende), ueber der Abklingzeit
     local over = CreateFrame("Frame", nil, s)
     over:SetAllPoints()
@@ -189,11 +234,13 @@ local function CreateSlot(win, mod, k, harm)
     s:RegisterForDrag("LeftButton")
     s:SetScript("OnDragStart", Take)
     s:SetScript("OnReceiveDrag", Drop)
+    -- Rechtsklick: mit Cursor belegen, sonst leeren; Linksklick laeuft ueber Pre-/PostClick
     s:SetScript("OnMouseUp", function(self, button)
-        if not self:IsMouseOver() then return end
-        if GetCursorInfo() then Drop(self)
-        elseif button == "RightButton" then Clear(self) end
+        if button ~= "RightButton" or not self:IsMouseOver() then return end
+        if GetCursorInfo() then Drop(self) else Clear(self) end
     end)
+    s:HookScript("PreClick", SlotPreClick)
+    s:HookScript("PostClick", SlotPostClick)
     s:SetScript("OnEnter", SlotOnEnter)
     s:SetScript("OnLeave", function() GameTooltip:Hide() end)
     return s
@@ -436,6 +483,7 @@ local function RefreshClickSheet()
         local icon = BindingIcon(b)
         s.icon:SetTexture(icon or nil)
         s.icon:SetShown(icon ~= nil)
+        ApplyCast(s)
     end
     local form = FormName()
     sheet.wins[1].title:SetText(form and ("Feind: " .. form) or "Feind")
@@ -598,7 +646,7 @@ local function Build()
         BAG_UPDATE_DELAYED = RefreshCounts,
         -- Ausblenden wie Player/Pet
         PLAYER_REGEN_DISABLED = function() UpdateSheetFade(true) end,
-        PLAYER_REGEN_ENABLED = function() UpdateSheetFade(false) end,
+        PLAYER_REGEN_ENABLED = function() RefreshClickSheet(); UpdateSheetFade(false) end, -- Attribute nachholen
         PLAYER_UPDATE_RESTING = function() UpdateSheetFade() end,
         UNIT_HEALTH = function() UpdateSheetFade() end, -- verletzt/voll
         UNIT_MAXHEALTH = function() UpdateSheetFade() end,
@@ -655,14 +703,14 @@ local function ApplyShown()
 end
 
 local function SetClickSheetShown(block, show)
-    if not sheet then return end
+    if not sheet or not NotInCombat() then return end
     ClickDB()[WIN_SHOWN[block]] = show or nil
     ApplyShown()
 end
 
 -- /slim spick: ist eins an, beide aus; sonst beide an
 local function ToggleClickSheet()
-    if not sheet then return end
+    if not sheet or not NotInCombat() then return end
     local show = not (IsClickSheetShown(0) or IsClickSheetShown(1))
     local db = ClickDB()
     db[WIN_SHOWN[0]], db[WIN_SHOWN[1]] = show or nil, show or nil
@@ -682,7 +730,7 @@ local function ApplyLock()
 end
 
 local function SetClickSheetLocked(locked)
-    if not sheet then return end
+    if not sheet or not NotInCombat() then return end
     ClickDB().sheetLocked = locked or nil
     ApplyLock()
 end
@@ -694,7 +742,7 @@ local function GetClickSheetScale()
 end
 
 local function SetClickSheetScale(f)
-    if not sheet then return end
+    if not sheet or InCombatLockdown() then return end -- Schieberegler: ohne Meldung je Schritt
     ClickDB().sheetScale = f ~= 1 and f or nil
     ICON = math.max(1, math.floor(ICON_BASE * f + 0.5))
     Layout()
