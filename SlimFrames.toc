@@ -18,6 +18,7 @@ ClassBars.lua
 ComboPoints.lua
 TargetPlateFlat.lua
 TargetPlate.lua
+PlatesFlat.lua
 PartyBuffs.lua
 Hots.lua
 Dispel.lua

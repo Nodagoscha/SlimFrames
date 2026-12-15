@@ -53,8 +53,8 @@ local OPTIONS = {
     { label = "Ziel-Plakette: Name und Stufe", get = function() return DB.targetPlateText ~= false end,
       set = function(v) DB.targetPlateText = v; RefreshTargetPlate() end,
       enabled = function() return DB.targetPlate ~= false end },
-    -- schlichter Stil nach der Skizze statt Blizzards Grafiken (TargetPlateFlat.lua)
-    { label = "Ziel-Plakette: schlichter Stil", get = function() return DB.plateFlat == true end,
+    -- schlichter Stil nach der Skizze statt Blizzards Grafiken, Ziel und andere Feinde (TargetPlateFlat.lua, PlatesFlat.lua)
+    { label = "Plaketten: schlichter Stil", get = function() return DB.plateFlat == true end,
       set = function(v) DB.plateFlat = v; RefreshTargetPlate() end,
       enabled = function() return DB.targetPlate ~= false end },
     -- Combopunkte als Dreiecke an der Plakette statt als Leiste am Target-Frame (nur Schurke/Druide)

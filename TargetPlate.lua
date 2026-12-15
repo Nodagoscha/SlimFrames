@@ -26,6 +26,7 @@
 --   Schritt 5: mein eigenes Leben (so hoch wie die Ressource) zwischen Ziel-Leben und Ressource, durch
 --   eine schwarze Linie vom Ziel-Leben getrennt, im selben Rahmen,
 --   in der Farbe des Player-Frames.
+--   Die anderen Feind-Plaketten im schlichten Stil: PlatesFlat.lua (ueber ns.RefreshOtherPlates).
 --   Ausserdem: an allen Plaketten keine Restzeit-Zahlen auf den Debuff-Icons (HideNumbers).
 
 local ADDON, ns = ...
@@ -33,7 +34,7 @@ local CAST_EVENTS, DB, FLAT, HealthColor, PowerColor = ns.CAST_EVENTS, ns.DB, ns
 local IsSkull, UpdateCast = ns.IsSkull, ns.UpdateCast -- Bars.lua
 local ComboWanted, HasCombo, SetLiveCombo = ns.ComboWanted, ns.HasCombo, ns.SetLiveCombo -- ComboPoints.lua
 local BuildFlat, FlatHealthColor, FlatPowerColor, PlaceFlat, ShowFlat = ns.BuildFlat, ns.FlatHealthColor, ns.FlatPowerColor, ns.PlaceFlat, ns.ShowFlat -- TargetPlateFlat.lua
-local FlatMyHealthColor = ns.FlatMyHealthColor -- TargetPlateFlat.lua
+local CopyLevelColor, FlatMyHealthColor, WatchLevelColor = ns.CopyLevelColor, ns.FlatMyHealthColor, ns.WatchLevelColor -- TargetPlateFlat.lua
 
 -- Blizzards Atlas-Namen und Masse (aus dem Aufbau der Plakette im Client gelesen)
 local BAR_ATLAS = "UI-HUD-CoolDownManager-Bar"
@@ -44,8 +45,10 @@ local SKULL_ATLAS = "UI-HUD-Nameplates-LevelIndicator-Skull"   -- 13x13
 local LEVEL_FONT = { "Fonts\\FRIZQT__.TTF", 8, "OUTLINE" }
 local NAME_FONT = { "Fonts\\FRIZQT__.TTF", 11.2, "OUTLINE" }
 local SPELL_FONT = { "Fonts\\FRIZQT__.TTF", 8, "OUTLINE" } -- wie Blizzards Zauberbalken-Text
-local FLAT_NAME_FONT = { "Fonts\\FRIZQT__.TTF", 8, "OUTLINE" }  -- schlichter Stil (Skizze)
-local FLAT_LEVEL_FONT = { "Fonts\\FRIZQT__.TTF", 7, "OUTLINE" }
+local FLAT_NAME_FONT = { "Fonts\\FRIZQT__.TTF", 10, "OUTLINE" } -- schlichter Stil (Skizze hatte 8: zu klein)
+local FLAT_LEVEL_FONT = { "Fonts\\FRIZQT__.TTF", 8, "OUTLINE" }
+-- schlichter Stil: Balken mit Verlauf links 35 % -> rechts volle Farbe (wie Blizzards Atlas)
+local GRADIENT = "Interface\\AddOns\\" .. ADDON .. "\\Media\\Verlauf"
 local PP_H = 3 -- Hoehe meiner Ressource unter dem Lebensbalken
 local ME_H = 3 -- Hoehe meines eigenen Lebens (zwischen Ziel-Leben und Ressource)
 local SEP_H = 1 -- schwarze Trennlinie zwischen Ziel-Leben und meinem
@@ -57,6 +60,8 @@ local MAX_MARKS = 2
 local TRI_W, TRI_H, TRI_GAP, TRI_Y, COMBO_MAX = 10, 6, 3, 4, 5
 local TRI_RIM = 1 -- schwarzer Rand ragt 1 ueber das Dreieck hinaus
 local TRI_FULL = { 0.88, 0.25, 0.19 }  -- gefuellt: rot
+-- schlichter Stil: dunkler, passend zum roten Lebensbalken; Verlauf oben dunkel -> unten hell
+local TRI_TOP_FLAT, TRI_BOTTOM_FLAT = CreateColor(0.42, 0.04, 0.04, 1), CreateColor(0.85, 0.12, 0.10, 1)
 local TRI_EMPTY = { 0.165, 0.165, 0.165 } -- leer: dunkel
 local TRIANGLE = "Interface\\AddOns\\" .. ADDON .. "\\Media\\Dreieck" -- Alpha-Maske, Spitze unten
 local GLINT_LEN = 40 -- Laenge des Zauber-Schweifs (Player-Frame: 60, die Plakette ist schmaler)
@@ -391,6 +396,7 @@ local function RefreshLevel()
     lv.skull:SetShown(skull)
     lv.text:SetShown(not skull)
     if not skull and not pcall(SetLevelRaw, lv.text) then lv.text:SetText("") end
+    if P.plate then CopyLevelColor(lv.text, P.plate.UnitFrame) end -- Blizzards Farbe, wenn vorhanden
 end
 
 -- Name und Stufe nur mit Option (DB.targetPlateText)
@@ -554,7 +560,7 @@ end
 local function ApplyStyle(flat)
     P.style = flat
     PixelSnap(flat)
-    local tex = flat and FLAT or BAR_ATLAS
+    local tex = flat and GRADIENT or BAR_ATLAS
     for _, bar in ipairs({ P.hp, P.pp, P.me }) do
         if not pcall(bar.SetStatusBarTexture, bar, tex) then bar:SetStatusBarTexture(FLAT) end
     end
@@ -562,6 +568,12 @@ local function ApplyStyle(flat)
     P.hp.selected:SetShown(not flat)
     P.level.box:SetShown(not flat)
     ShowFlat(P, flat)
+    if P.combo then
+        for _, seg in ipairs(P.combo.segs) do
+            seg:SetStatusBarColor(TRI_FULL[1], TRI_FULL[2], TRI_FULL[3])
+            if flat then seg:GetStatusBarTexture():SetGradient("VERTICAL", TRI_BOTTOM_FLAT, TRI_TOP_FLAT) end
+        end
+    end
     SetFontLike(P.name, flat and FLAT_NAME_FONT or NAME_FONT)
     SetFontLike(P.level.text, flat and FLAT_LEVEL_FONT or LEVEL_FONT)
 end
@@ -624,6 +636,7 @@ local function Attach(plate)
     HideBlizzard(uf.name)
     HideBlizzard(uf.PlayerLevelDiffFrame)
     HideBlizzard(uf.LevelFrame)
+    WatchLevelColor(uf, function() if P.plate == plate then RefreshLevel() end end)
     P.blizzCast = uf.CastBarsContainer and uf.CastBarsContainer.castBar
     HookImportant(P.blizzCast)
     HideBlizzard(P.blizzCast) -- Zauber: unser Reflex
@@ -644,13 +657,22 @@ local function ShowPlate()
     P:Show()
 end
 
-local function RefreshTargetPlate()
-    if not P then return end
+local function RefreshOwnPlate()
     local plate = DB.targetPlate ~= false and TargetPlateFrame()
     if not plate then Detach() return end
     -- neue Plakette oder Stil umgeschaltet: neu anhaengen
     if (plate ~= P.plate or (P.style == true) ~= (DB.plateFlat == true)) and not Attach(plate) then Detach() return end
     ShowPlate()
+end
+
+-- Die anderen Plaketten (PlatesFlat.lua) teilen sich Blizzards Teile mit uns: erst die dort
+-- abnehmen, die nicht mehr passen (v. a. die des neuen Ziels), dann unsere, dann dort anhaengen
+-- (auch an die Plakette des vorigen Ziels)
+local function RefreshTargetPlate()
+    if not P then return end
+    ns.RefreshOtherPlates(P.plate, false)
+    RefreshOwnPlate()
+    ns.RefreshOtherPlates(P.plate, true)
 end
 
 ------------------------------------------------------------------------
