@@ -1,6 +1,7 @@
 -- SlimFrames: Combopunkte unter dem Target-Frame (Schurke immer, Druide nur in Katzengestalt)
 --   Schmale Leiste (PP_H) direkt unter dem Frame, innerhalb der Klammer-Enden, 5 Segmente;
 --   Lage und Spiegelung setzt Layout.lua (PlaceCombo), der Zauberbalken rutscht darunter.
+--   Option DB.comboPlate: stattdessen Dreiecke an der Ziel-Plakette (TargetPlate.lua), Leiste aus.
 --   Andere Klassen bekommen keine Leiste. Testmodus: 3 von 5 (auch Druide ausserhalb der Katze).
 --   Die Punkte koennten secret sein: nichts verrechnet. Jedes Segment ist eine StatusBar mit
 --   Min/Max i-1..i, alle bekommen denselben Wert -> gefuellt, sobald Punkt i erreicht ist.
@@ -9,7 +10,7 @@
 
 local ADDON, ns = ...
 local S = ns.state
-local PlayerClass, PP_H, TEST = ns.PlayerClass, ns.PP_H, ns.TEST -- Core.lua
+local DB, PlayerClass, PP_H, TEST = ns.DB, ns.PlayerClass, ns.PP_H, ns.TEST -- Core.lua
 local AddBarBg, RolePath = ns.AddBarBg, ns.RolePath -- Media.lua
 local ApplyMirror = ns.ApplyMirror -- Layout.lua
 
@@ -43,7 +44,8 @@ end
 local function RefreshCombo(f)
     local c = f.combo
     if not c then return end
-    local show = Wanted()
+    -- Option: Dreiecke an der Ziel-Plakette statt hier (nur solange die Plakette selbst an ist)
+    local show = Wanted() and not (DB.comboPlate == true and DB.targetPlate ~= false)
     if show ~= c:IsShown() then
         c:SetShown(show)
         ApplyMirror(f) -- Zauberbalken unter die Leiste bzw. wieder hoch

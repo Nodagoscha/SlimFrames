@@ -14,6 +14,7 @@ local CenterFrame, MoveRoot, ResetAllPositions, ResetFramePosition = ns.CenterFr
 local ApplyVisibility, EndModes, NotInCombat, SetTestMode, SetUnlocked, Update = ns.ApplyVisibility, ns.EndModes, ns.NotInCombat, ns.SetTestMode, ns.SetUnlocked, ns.Update -- UnitFrame.lua
 local RefreshTargetPlate = ns.RefreshTargetPlate -- TargetPlate.lua
 local HasDispel = ns.HasDispel -- Dispel.lua
+local HasCombo = ns.HasCombo -- ComboPoints.lua
 local GetClickSheetScale, IsClickSheetLocked, IsClickSheetShown = ns.GetClickSheetScale, ns.IsClickSheetLocked, ns.IsClickSheetShown -- ClickSheet.lua
 local SetClickSheetLocked, SetClickSheetScale, SetClickSheetShown = ns.SetClickSheetLocked, ns.SetClickSheetScale, ns.SetClickSheetShown -- ClickSheet.lua
 
@@ -48,10 +49,18 @@ local OPTIONS = {
     end },
     -- Eigene Plakette fuer das Ziel (TargetPlate.lua)
     { label = "Eigene Ziel-Plakette", get = function() return DB.targetPlate ~= false end,
-      set = function(v) DB.targetPlate = v; RefreshTargetPlate(); ns.RefreshPanel() end }, -- Text-Eintrag grau/aktiv
+      set = function(v) DB.targetPlate = v; RefreshTargetPlate(); UpdateAllFrames(); ns.RefreshPanel() end }, -- Combo-Leiste, Eintraege grau/aktiv
     { label = "Ziel-Plakette: Name und Stufe", get = function() return DB.targetPlateText ~= false end,
       set = function(v) DB.targetPlateText = v; RefreshTargetPlate() end,
       enabled = function() return DB.targetPlate ~= false end },
+    -- schlichter Stil nach der Skizze statt Blizzards Grafiken (TargetPlateFlat.lua)
+    { label = "Ziel-Plakette: schlichter Stil", get = function() return DB.plateFlat == true end,
+      set = function(v) DB.plateFlat = v; RefreshTargetPlate() end,
+      enabled = function() return DB.targetPlate ~= false end },
+    -- Combopunkte als Dreiecke an der Plakette statt als Leiste am Target-Frame (nur Schurke/Druide)
+    { label = "Combopunkte an der Ziel-Plakette", get = function() return DB.comboPlate == true end,
+      set = function(v) DB.comboPlate = v; RefreshTargetPlate(); UpdateAllFrames() end,
+      enabled = function() return DB.targetPlate ~= false and HasCombo() end },
     -- Spickzettel der Klick-Zauber (je Charakter, ClickSheet.lua)
     { label = "Spickzettel Freund", get = function() return IsClickSheetShown(0) end,
       set = function(v) SetClickSheetShown(0, v) end },

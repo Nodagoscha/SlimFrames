@@ -54,7 +54,8 @@ Der Code ist nach Themen auf mehrere Dateien verteilt (Ladereihenfolge in `SlimF
 | `Layout.lua` | Spiegeln, Groesse und Position der Frames |
 | `ClassBars.lua` | Klassenleisten: Blitzschlagschild, Jaeger-Aspekt, Dornen |
 | `ComboPoints.lua` | Combopunkte unter dem Target-Frame (Schurke, Druide in Katze) |
-| `TargetPlate.lua` | eigene Plakette fuer das Ziel, Neuanfang: Kopie von Blizzards Plakette (Atlas-Texturen, Name, Stufe) als Grundlage zum Erweitern; meine Ressource unter dem Lebensbalken im selben Rahmen |
+| `TargetPlateFlat.lua` | schlichter Stil der Ziel-Plakette (Option): runder Rahmen, Leben, Ressource, Stufenkaestchen nach der Skizze |
+| `TargetPlate.lua` | eigene Plakette fuer das Ziel, Neuanfang: Kopie von Blizzards Plakette (Atlas-Texturen, Name, Stufe) als Grundlage zum Erweitern; meine Ressource unter dem Lebensbalken im selben Rahmen; Zauber des Ziels als Reflex innen an den Kanten des Lebensbalkens; Combopunkte als Dreiecke darunter (Option) |
 | `PartyBuffs.lua` | Markierungen auf den Klammern: MdW fehlt (Druide, Player + Gruppe), nicht satt und Kraeutersuche aus (Player) |
 | `Hots.lua` | Druide: eigene HoTs (Verjuengung, Nachwachsen) als ablaufende Striche an Player und Gruppe |
 | `Dispel.lua` | Entfluchen: klickbare Felder je Entfluchen-Zauber neben Player und Gruppe (leuchten je Art) |
