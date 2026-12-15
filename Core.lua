@@ -5,7 +5,7 @@
 --   Konstanten (FLAT, FONT, HP_H, PP_H), DB + defaults, Laufzeit-Zustand ns.state (S),
 --   frames[key], PlayerClass, TEST (Beispieldaten), ORDER/LAYOUT/FrameWidth, CAST_EVENTS,
 --   Farben (BarColor, HealthColor, PowerColor, PowerTokenColor),
---   Ein-/Ausblenden: UpdatePlayerVisibility (Fade von Player/Pet), WatchVisibility, ForceShow.
+--   Ein-/Ausblenden: UpdatePlayerVisibility (Fade von Player/Pet, auch Spickzettel), FadeTo, WatchVisibility, ForceShow.
 
 local ADDON, ns = ...
 local FLAT = "Interface\\Buttons\\WHITE8X8"
@@ -278,6 +278,7 @@ ns.HealthColor = HealthColor
 ns.PowerColor = PowerColor
 ns.PowerTokenColor = PowerTokenColor
 ns.FADING = FADING
+ns.FadeTo = FadeTo
 ns.UpdatePlayerVisibility = UpdatePlayerVisibility
 ns.WatchVisibility = WatchVisibility
 ns.ForceShow = ForceShow

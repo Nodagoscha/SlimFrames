@@ -12,6 +12,8 @@
 --   Belegen: hineinziehen oder mit Zauber am Cursor anklicken = belegen (tauscht),
 --   herausziehen = aufnehmen, Rechtsklick = leeren. Feind-Felder schreiben in die aktuelle Form
 --   (0 = Normalgestalt). Symbol ueberfahren zeigt den Tooltip, Ziehen am Hintergrund verschiebt.
+--   Ausblenden wie Player/Pet (UpdateSheetFade, Regeln in Core.lua): beim Erholen (Gasthaus/Hauptstadt)
+--   per Alpha weg, sichtbar im Kampf, mit Ziel, verletzt oder bei Mouseover; Test-/Verschiebemodus voll.
 --   Sichtbarkeit je Fenster und Positionen je Charakter (SlimFramesCharDB: sheetFriend, sheetHarm,
 --   sheetPos, sheetHarmPos; alte Option sheet = beide wird beim Laden umgestellt).
 --   Fixiert (SlimFramesCharDB: sheetLocked): nur Icons und goldener Spaltenrahmen, kein Hintergrund,
@@ -27,7 +29,9 @@
 --   Layout (Groesse/Lage nach ICON), Build (Hub fuer Ereignisse + zwei Fenster) - Toggle/Setup/Optionen (ApplyLock, Scale)
 
 local ADDON, ns = ...
+local S = ns.state
 local FLAT, FONT = ns.FLAT, ns.FONT -- Core.lua
+local FadeTo, UpdatePlayerVisibility = ns.FadeTo, ns.UpdatePlayerVisibility -- Core.lua
 local MODS, KEYS, SlotId = ns.ClickMods, ns.ClickKeys, ns.ClickSlotId -- ClickCast.lua
 local IsReserved, RESERVED = ns.ClickIsReserved, ns.ClickReserved -- ClickCast.lua
 local BindingIcon, SpellName, ClickDB = ns.ClickBindingIcon, ns.ClickSpellName, ns.ClickDB -- ClickCast.lua
@@ -507,6 +511,7 @@ local function BuildWindow(block)
     local win = CreateFrame("Frame", block == 0 and "SlimFrames_ClickSheet" or "SlimFrames_ClickSheetHarm",
         sheet, "BackdropTemplate")
     win.block = block
+    win.unit = "player" -- fuer die Verletzt-Regel beim Ausblenden (SetFadeAlpha, Core.lua)
     win:SetBackdrop({ bgFile = FLAT, edgeFile = FLAT, edgeSize = 1 })
     win:SetMovable(true); win:EnableMouse(true); win:SetClampedToScreen(true)
     win:RegisterForDrag("LeftButton")
@@ -539,6 +544,38 @@ local function BuildWindow(block)
     return win
 end
 
+-- Ausblenden wie Player/Pet: Regeln in UpdatePlayerVisibility (Core.lua); win.hover setzt der Hub-OnUpdate.
+-- inCombat nil = InCombatLockdown() (bei PLAYER_REGEN_DISABLED ist der Lockdown noch nicht aktiv)
+local function UpdateSheetFade(inCombat, instant)
+    if not sheet then return end
+    if inCombat == nil then inCombat = InCombatLockdown() end
+    for block = 0, 1 do
+        local win = sheet.wins[block]
+        if S.unlocked or S.testMode then
+            FadeTo(win, 1, 0)
+        else
+            UpdatePlayerVisibility(win, inCombat, instant)
+        end
+    end
+end
+
+-- Maus ueber einem Fenster oder Test-/Verschiebemodus an/aus? Dann neu ausblenden.
+-- IsMouseOver statt OnEnter: die Felder fangen die Maus, und fixiert klickt der Hintergrund durch.
+local function CheckSheetHover()
+    local mode = (S.unlocked or S.testMode) and true or false
+    local changed = mode ~= sheet.fadeMode
+    sheet.fadeMode = mode
+    for block = 0, 1 do
+        local win = sheet.wins[block]
+        local over = win:IsShown() and win:IsMouseOver() or false -- (globales MouseIsOver gibt es hier nicht)
+        if over ~= (win.hover or false) then
+            win.hover = over
+            changed = true
+        end
+    end
+    if changed then UpdateSheetFade() end
+end
+
 local function Build()
     -- Hub: unsichtbar, traegt die Ereignisse und blendet beide Fenster gemeinsam ein/aus
     sheet = CreateFrame("Frame", nil, UIParent)
@@ -557,8 +594,16 @@ local function Build()
         CURRENT_SPELL_CAST_CHANGED = RefreshActive, START_AUTOREPEAT_SPELL = RefreshActive,
         STOP_AUTOREPEAT_SPELL = RefreshActive, PLAYER_ENTER_COMBAT = RefreshActive,
         PLAYER_LEAVE_COMBAT = RefreshActive,
-        PLAYER_TARGET_CHANGED = RefreshRange, BAG_UPDATE_DELAYED = RefreshCounts,
+        PLAYER_TARGET_CHANGED = function() RefreshRange(); UpdateSheetFade() end,
+        BAG_UPDATE_DELAYED = RefreshCounts,
+        -- Ausblenden wie Player/Pet
+        PLAYER_REGEN_DISABLED = function() UpdateSheetFade(true) end,
+        PLAYER_REGEN_ENABLED = function() UpdateSheetFade(false) end,
+        PLAYER_UPDATE_RESTING = function() UpdateSheetFade() end,
+        UNIT_HEALTH = function() UpdateSheetFade() end, -- verletzt/voll
+        UNIT_MAXHEALTH = function() UpdateSheetFade() end,
     }
+    local UNIT_ONLY = { UNIT_POWER_FREQUENT = true, UNIT_HEALTH = true, UNIT_MAXHEALTH = true } -- nur "player"
     sheet:SetScript("OnEvent", function(_, event)
         local fn = ONLY[event]
         if fn then fn() else RefreshClickSheet() end
@@ -566,6 +611,7 @@ local function Build()
     -- Reichweite aendert sich ohne Ereignis (Laufen): gedrosselt nachsehen
     local elapsed = 0
     sheet:SetScript("OnUpdate", function(_, dt)
+        CheckSheetHover() -- jedes Bild: Mouseover soll sofort einblenden
         elapsed = elapsed + dt
         if elapsed < RANGE_INTERVAL then return end
         elapsed = 0
@@ -575,10 +621,14 @@ local function Build()
         -- pcall: nicht jedes Ereignis gibt es in jedem Client
         for _, event in ipairs(FULL) do pcall(self.RegisterEvent, self, event) end
         for event in pairs(ONLY) do
-            if event ~= "UNIT_POWER_FREQUENT" then pcall(self.RegisterEvent, self, event) end
+            if UNIT_ONLY[event] then
+                pcall(self.RegisterUnitEvent, self, event, "player")
+            else
+                pcall(self.RegisterEvent, self, event)
+            end
         end
-        self:RegisterUnitEvent("UNIT_POWER_FREQUENT", "player")
         RefreshClickSheet()
+        UpdateSheetFade(nil, true)
     end)
     sheet:SetScript("OnHide", function(self) self:UnregisterAllEvents() end)
     sheet:Hide()
@@ -601,6 +651,7 @@ local function ApplyShown()
         any = any or on
     end
     sheet:SetShown(any)
+    UpdateSheetFade(nil, true)
 end
 
 local function SetClickSheetShown(block, show)

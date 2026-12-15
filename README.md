@@ -8,7 +8,7 @@ Minimale Unit Frames fuer World of Warcraft: Player, Pet, Target, Target-of-Targ
 - `/slim test` schaltet den Testmodus um: alle Frames inkl. Gruppe werden mit Beispieldaten gezeigt,
   damit man sie ohne Ziel, Fokus oder Gruppe einstellen kann. Endet automatisch bei Kampfbeginn
   oder beim Schliessen der Einstellungen.
-- Player- und Pet-Frame sind nur beim Erholen (Gasthaus, Hauptstadt - dort zeigt der gruene Punkt den Zustand) ausgeblendet, und auch dann nur, solange man nicht im Kampf ist, kein Ziel hat und die jeweilige Einheit volles Leben hat (Fade-out 1 s); bei Mouseover blendet er in 0,3 s ein.
+- Player- und Pet-Frame sind nur beim Erholen (Gasthaus, Hauptstadt - dort zeigt der gruene Punkt den Zustand) ausgeblendet, und auch dann nur, solange man nicht im Kampf ist, kein Ziel hat und die jeweilige Einheit volles Leben hat (Fade-out 1 s); bei Mouseover blendet er in 0,3 s ein. Die beiden Spickzettel (Freund/Feind) folgen denselben Regeln (Leben = eigenes Leben); im Test-/Verschiebemodus sind sie immer sichtbar.
 - Jaeger-Pet: runder Punkt mittig auf der rechten Klammer des Pet-Frames (gespiegelt: links) zeigt die Zufriedenheit - rot = ungluecklich (75 % Schaden), gelb = zufrieden (100 %), gruen = gluecklich (125 %). Tooltip beim Drueberfahren; ohne Jaeger-Pet ausgeblendet.
 - Gruppenleiter: Krone mittig auf der oberen Kante von Player- und Gruppenframe, auf der Namensseite (gespiegelt rechts); Testmodus zeigt sie am Tank (Gruppe 1).
 - PvP-Markierung: Fraktionswappen (Horde/Allianz, bei Frei-fuer-alle das FFA-Wappen) mittig auf der oberen Kante des Player-Frames, gegenueber der Krone, solange man PvP-geflaggt ist; Testmodus zeigt es immer.
