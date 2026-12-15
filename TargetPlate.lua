@@ -3,7 +3,7 @@
 --   als Grundlage zum Erweitern: Lebensbalken (UI-HUD-CoolDownManager-Bar) mit Hintergrund und
 --   gelbem Auswahlrahmen, Name darueber, Stufe im Kaestchen rechts (bzw. Totenkopf).
 --   Schritt 2: meine Ressource (Energie, Mana, Wut ... in der Farbe des Player-Frames) direkt unter
---   dem Lebensbalken (weisse Striche, links schwarzer Rand: Wut bei 35, Energie bei 35 und 40), im selben Rahmen: Hintergrund und Auswahlrahmen reichen PP_H tiefer.
+--   dem Lebensbalken (weisse Striche, links schwarzer Rand: Wut bei 35, Energie bei 35 und 40), im selben Rahmen: Hintergrund und Auswahlrahmen reichen BELOW tiefer.
 --   Der Hintergrund ist dafuer in drei Streifen geteilt (SlicedAtlas): nur die Mitte wird gestreckt,
 --   der Innenrand bleibt wie bei Blizzard. Der gelbe Rahmen wird einfach gestreckt (Stretch).
 --   Schritt 3 (Zaubername mittig im Lebensbalken): Zauber des Ziels wie im Player-Frame als Reflex, hier innen an der oberen und unteren
@@ -23,13 +23,17 @@
 --   Option DB.plateFlat: schlichter Stil nach der Skizze statt Blizzards Grafiken (TargetPlateFlat.lua);
 --   ApplyStyle schaltet Texturen, Schriften und Lage um; im schlichten Stil gegen Flimmern
 --   Ebenen zusammengefasst und auf Pixel gerundet (PixelSnap).
+--   Schritt 5: mein eigenes Leben (so hoch wie die Ressource) zwischen Ziel-Leben und Ressource, durch
+--   eine schwarze Linie vom Ziel-Leben getrennt, im selben Rahmen,
+--   in der Farbe des Player-Frames.
 --   Ausserdem: an allen Plaketten keine Restzeit-Zahlen auf den Debuff-Icons (HideNumbers).
 
 local ADDON, ns = ...
-local CAST_EVENTS, DB, FLAT, PowerColor = ns.CAST_EVENTS, ns.DB, ns.FLAT, ns.PowerColor -- Core.lua
+local CAST_EVENTS, DB, FLAT, HealthColor, PowerColor = ns.CAST_EVENTS, ns.DB, ns.FLAT, ns.HealthColor, ns.PowerColor -- Core.lua
 local IsSkull, UpdateCast = ns.IsSkull, ns.UpdateCast -- Bars.lua
 local ComboWanted, HasCombo, SetLiveCombo = ns.ComboWanted, ns.HasCombo, ns.SetLiveCombo -- ComboPoints.lua
 local BuildFlat, FlatHealthColor, FlatPowerColor, PlaceFlat, ShowFlat = ns.BuildFlat, ns.FlatHealthColor, ns.FlatPowerColor, ns.PlaceFlat, ns.ShowFlat -- TargetPlateFlat.lua
+local FlatMyHealthColor = ns.FlatMyHealthColor -- TargetPlateFlat.lua
 
 -- Blizzards Atlas-Namen und Masse (aus dem Aufbau der Plakette im Client gelesen)
 local BAR_ATLAS = "UI-HUD-CoolDownManager-Bar"
@@ -42,7 +46,10 @@ local NAME_FONT = { "Fonts\\FRIZQT__.TTF", 11.2, "OUTLINE" }
 local SPELL_FONT = { "Fonts\\FRIZQT__.TTF", 8, "OUTLINE" } -- wie Blizzards Zauberbalken-Text
 local FLAT_NAME_FONT = { "Fonts\\FRIZQT__.TTF", 8, "OUTLINE" }  -- schlichter Stil (Skizze)
 local FLAT_LEVEL_FONT = { "Fonts\\FRIZQT__.TTF", 7, "OUTLINE" }
-local PP_H = 4 -- Hoehe meiner Ressource unter dem Lebensbalken
+local PP_H = 3 -- Hoehe meiner Ressource unter dem Lebensbalken
+local ME_H = 3 -- Hoehe meines eigenen Lebens (zwischen Ziel-Leben und Ressource)
+local SEP_H = 1 -- schwarze Trennlinie zwischen Ziel-Leben und meinem
+local BELOW = PP_H + ME_H + SEP_H -- so viel tiefer reicht der Rahmen als Blizzards
 -- Striche in der Ressource je Art: Wut bei 35, Energie bei 35 und 40
 local POWER_MARKS = { RAGE = { 35 }, ENERGY = { 35, 40 } }
 local MAX_MARKS = 2
@@ -152,6 +159,21 @@ local function Build()
     pp:SetPoint("TOPRIGHT", hp, "BOTTOMRIGHT")
     pp:SetHeight(PP_H)
     P.pp = pp
+    -- mein eigenes Leben zwischen Leben des Ziels und meiner Ressource (Ressource haengt darunter)
+    local me = CreateFrame("StatusBar", nil, P)
+    me:SetPoint("TOPLEFT", hp, "BOTTOMLEFT", 0, -SEP_H)
+    me:SetPoint("TOPRIGHT", hp, "BOTTOMRIGHT", 0, -SEP_H)
+    me:SetHeight(ME_H)
+    me.sep = me:CreateTexture(nil, "BACKGROUND") -- schwarze Linie darueber
+    me.sep:SetColorTexture(0, 0, 0, 1)
+    me.sep:SetPoint("BOTTOMLEFT", me, "TOPLEFT")
+    me.sep:SetPoint("BOTTOMRIGHT", me, "TOPRIGHT")
+    me.sep:SetHeight(SEP_H)
+    pp:ClearAllPoints()
+    pp:SetPoint("TOPLEFT", me, "BOTTOMLEFT")
+    pp:SetPoint("TOPRIGHT", me, "BOTTOMRIGHT")
+    me:SetStatusBarTexture(FLAT)
+    P.me = me
     -- Striche (POWER_MARKS): je ein unsichtbarer Balken mit Min/Max wie die Ressource und dem Wert
     -- des Strichs; der Strich haengt am Ende seiner Fuellung (nichts verrechnet)
     P.ppMarks = {}
@@ -160,14 +182,13 @@ local function Build()
         markBar:SetAllPoints(pp)
         markBar:SetStatusBarTexture(FLAT)
         markBar:SetStatusBarColor(0, 0, 0, 0)
-        -- weisser Strich (1 breit) mit schwarzem Rand links daneben: auch auf heller Energie sichtbar
-        local fill = markBar:GetStatusBarTexture()
-        for _, d in ipairs({ { -0.5, 1 }, { -1.5, 0 } }) do -- { linke Kante, Farbe }
+        -- weisser Strich mit schwarzem Rand links daneben, je 1 Bildschirmpixel breit (SizeMarks)
+        markBar.lines = {}
+        for i, c in ipairs({ 1, 0 }) do
             local line = markBar:CreateTexture(nil, "OVERLAY")
             line:SetTexture(FLAT)
-            line:SetVertexColor(d[2], d[2], d[2], 1)
-            line:SetPoint("TOPLEFT", fill, "TOPRIGHT", d[1], 0)
-            line:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT", d[1] + 1, 0)
+            line:SetVertexColor(c, c, c, 1)
+            markBar.lines[i] = line
         end
         markBar:Hide()
         P.ppMarks[i] = markBar
@@ -278,6 +299,32 @@ local function RefreshHealth()
     pcall(function()
         hp:SetMinMaxValues(0, UnitHealthMax("target"))
         hp:SetValue(UnitHealth("target"))
+    end)
+end
+
+-- Striche genau 1 Bildschirmpixel breit (1 Einheit waere bei Plakettenskalierung kein ganzes Pixel
+-- und wird verschmiert breiter): weiss ab Fuellungsende, schwarz links daneben
+local function SizeMarks()
+    local px = 1
+    pcall(function() px = PixelUtil.GetPixelToUIUnitFactor() / P.pp:GetEffectiveScale() end)
+    for _, mark in ipairs(P.ppMarks) do
+        local fill = mark:GetStatusBarTexture()
+        for i, line in ipairs(mark.lines) do
+            line:ClearAllPoints()
+            line:SetPoint("TOPLEFT", fill, "TOPRIGHT", (1 - i) * px, 0)
+            line:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT", (2 - i) * px, 0)
+        end
+    end
+end
+
+local function RefreshMyHealth()
+    local me = P.me
+    local r, g, b = HealthColor("player")
+    me:SetStatusBarColor(r, g, b)
+    if P.style then FlatMyHealthColor(P, r, g, b) end
+    pcall(function()
+        me:SetMinMaxValues(0, UnitHealthMax("player"))
+        me:SetValue(UnitHealth("player"))
     end)
 end
 
@@ -508,7 +555,7 @@ local function ApplyStyle(flat)
     P.style = flat
     PixelSnap(flat)
     local tex = flat and FLAT or BAR_ATLAS
-    for _, bar in ipairs({ P.hp, P.pp }) do
+    for _, bar in ipairs({ P.hp, P.pp, P.me }) do
         if not pcall(bar.SetStatusBarTexture, bar, tex) then bar:SetStatusBarTexture(FLAT) end
     end
     for _, t in ipairs(P.hp.bg) do t:SetShown(not flat) end
@@ -540,14 +587,14 @@ local function Attach(plate)
         P.art:SetFrameLevel(P.pp:GetFrameLevel() + 2) -- Rahmen ueber Leben und Ressource
         ApplyStyle(DB.plateFlat == true)
         if P.style then
-            PlaceFlat(P, hb) -- schlichter Stil: eigene Masse um Blizzards Lebensbalken
+            PlaceFlat(P, hb, BELOW) -- schlichter Stil: Rahmen um alle Balken
         else
             P.hp:ClearAllPoints()
             P.hp:SetAllPoints(hb)
             -- Hintergrund und Auswahlrahmen auf Blizzards (deren Lage ist nicht auslesbar), um die
             -- Ressource darunter verlaengert
-            Overlay(P.hp.bg, hb.bgTexture, P.hp, 8, 9, PP_H)
-            Stretch(P.hp.selected, hb.selectedBorder, P.hp, 11, 9, PP_H)
+            Overlay(P.hp.bg, hb.bgTexture, P.hp, 8, 9, BELOW)
+            Stretch(P.hp.selected, hb.selectedBorder, P.hp, 11, 9, BELOW)
             P.name:ClearAllPoints()
             P.name:SetAllPoints(uf.name)
             P.level:ClearAllPoints()
@@ -586,7 +633,9 @@ end
 local function ShowPlate()
     CopyColor()
     RefreshHealth()
+    SizeMarks()
     RefreshPower()
+    RefreshMyHealth()
     RefreshComboPoints()
     RefreshName()
     RefreshLevel()
@@ -613,9 +662,11 @@ for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_TARGET_CHA
                      "UPDATE_SHAPESHIFT_FORM" }) do
     pcall(events.RegisterEvent, events, e)
 end
-for _, e in ipairs({ "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_NAME_UPDATE", "UNIT_LEVEL",
-                     "UNIT_CLASSIFICATION_CHANGED", "UNIT_FACTION" }) do
+for _, e in ipairs({ "UNIT_NAME_UPDATE", "UNIT_LEVEL", "UNIT_CLASSIFICATION_CHANGED", "UNIT_FACTION" }) do
     pcall(events.RegisterUnitEvent, events, e, "target")
+end
+for _, e in ipairs({ "UNIT_HEALTH", "UNIT_MAXHEALTH" }) do -- Ziel und ich
+    pcall(events.RegisterUnitEvent, events, e, "target", "player")
 end
 local CAST_EVENT = {}
 for _, e in ipairs(CAST_EVENTS) do
@@ -625,7 +676,7 @@ end
 local POWER_EVENTS = { UNIT_POWER_FREQUENT = true, UNIT_POWER_UPDATE = true, UNIT_MAXPOWER = true, UNIT_DISPLAYPOWER = true }
 for e in pairs(POWER_EVENTS) do pcall(events.RegisterUnitEvent, events, e, "player") end
 
-events:SetScript("OnEvent", function(_, event)
+events:SetScript("OnEvent", function(_, event, unit)
     if event == "PLAYER_LOGIN" then
         DB.plateDump = nil -- Mitschnitt von Blizzards Plakette (Vorlage) wieder weg
         Build()
@@ -639,7 +690,9 @@ events:SetScript("OnEvent", function(_, event)
             RefreshComboPoints()
         end
     elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
-        if P.plate then RefreshHealth() end
+        if P.plate then
+            if unit == "player" then RefreshMyHealth() else RefreshHealth() end
+        end
     elseif event == "UNIT_NAME_UPDATE" then
         if P.plate then RefreshName() end
     elseif event == "UNIT_LEVEL" or event == "UNIT_CLASSIFICATION_CHANGED" then
