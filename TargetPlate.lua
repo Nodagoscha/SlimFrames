@@ -2,6 +2,10 @@
 --   Schritt 1: Kopie von Blizzards Plakette (Client 1.60) mit denselben Atlas-Texturen und Schriften,
 --   als Grundlage zum Erweitern: Lebensbalken (UI-HUD-CoolDownManager-Bar) mit Hintergrund und
 --   gelbem Auswahlrahmen, Name darueber, Stufe im Kaestchen rechts (bzw. Totenkopf).
+--   Schritt 2: meine Ressource (Energie, Mana, Wut ... in der Farbe des Player-Frames) direkt unter
+--   dem Lebensbalken, im selben Rahmen: Hintergrund und Auswahlrahmen reichen PP_H tiefer.
+--   Der Hintergrund ist dafuer in drei Streifen geteilt (SlicedAtlas): nur die Mitte wird gestreckt,
+--   der Innenrand bleibt wie bei Blizzard. Der gelbe Rahmen wird einfach gestreckt (Stretch).
 --   Unsere Teile liegen genau auf Blizzards (gleiche Anker), Blizzards Teile werden unsichtbar
 --   (Alpha 0), solange wir an der Plakette haengen. Debuff-Icons, Zauberbalken und Raidsymbol
 --   bleiben vorerst Blizzards.
@@ -11,7 +15,7 @@
 --   RefreshTargetPlate() (Config.lua, UnitFrame.lua): Plakette auf Stand bringen.
 
 local ADDON, ns = ...
-local DB = ns.DB -- Core.lua
+local DB, PowerColor = ns.DB, ns.PowerColor -- Core.lua
 local IsSkull = ns.IsSkull -- Bars.lua
 
 -- Blizzards Atlas-Namen und Masse (aus dem Aufbau der Plakette im Client gelesen)
@@ -22,21 +26,41 @@ local LEVEL_ATLAS = "UI-HUD-Nameplates-LevelIndicator"         -- Kaestchen 22x1
 local SKULL_ATLAS = "UI-HUD-Nameplates-LevelIndicator-Skull"   -- 13x13
 local LEVEL_FONT = { "Fonts\\FRIZQT__.TTF", 8, "OUTLINE" }
 local NAME_FONT = { "Fonts\\FRIZQT__.TTF", 11.2, "OUTLINE" }
+local PP_H = 4 -- Hoehe meiner Ressource unter dem Lebensbalken
 
--- P: unsere Plakette; P.hp, P.name, P.level (.box, .text, .skull), P.plate, P.hb (Blizzards
+-- P: unsere Plakette; P.hp, P.pp (meine Ressource), P.art (Ebene des Auswahlrahmens ueber beiden), P.name, P.level (.box, .text, .skull), P.plate, P.hb (Blizzards
 -- Lebensbalken), P.hidden (unsichtbar gemachte Blizzard-Teile)
 local P
 
 ------------------------------------------------------------------------
 -- Bauen
 ------------------------------------------------------------------------
--- Textur mit Atlas, mittig um region, w/h breiter bzw. hoeher als region
-local function AtlasAround(owner, layer, atlas, region, w, h)
-    local t = owner:CreateTexture(nil, layer)
-    t:SetAtlas(atlas)
-    t:SetPoint("TOPLEFT", region, "TOPLEFT", -w / 2, h / 2)
-    t:SetPoint("BOTTOMRIGHT", region, "BOTTOMRIGHT", w / 2, -h / 2)
-    return t
+-- Atlas in drei Streifen: obere Haelfte, schmaler Mittelstreifen, untere Haelfte. Beim Verlaengern
+-- (Ressource unter dem Leben) wird nur der Mittelstreifen gestreckt, die Raender bleiben so dick
+-- wie bei Blizzard (in der Mitte sind die Zeilen alle gleich: Rand | Innenraum | Rand)
+local function SlicedAtlas(owner, layer, atlas)
+    local parts = {}
+    for i = 1, 3 do
+        parts[i] = owner:CreateTexture(nil, layer)
+        parts[i]:SetAtlas(atlas)
+    end
+    local l, t, _, b, r = parts[1]:GetTexCoord() -- ULx, ULy, LLx, LLy, URx
+    local mid, eps = (t + b) / 2, (b - t) * 0.01
+    parts[1]:SetTexCoord(l, r, t, mid)
+    parts[2]:SetTexCoord(l, r, mid - eps, mid + eps)
+    parts[3]:SetTexCoord(l, r, mid, b)
+    return parts
+end
+
+-- Streifen legen: ref TOPLEFT + (x1, y1) bis ref BOTTOMRIGHT + (x2, y2), um down nach unten verlaengert
+local function PlaceSliced(parts, ref, x1, y1, x2, y2, down)
+    for _, t in ipairs(parts) do t:ClearAllPoints() end
+    parts[1]:SetPoint("TOPLEFT", ref, "TOPLEFT", x1, y1)
+    parts[1]:SetPoint("BOTTOMRIGHT", ref, "RIGHT", x2, 0)
+    parts[2]:SetPoint("TOPLEFT", ref, "LEFT", x1, 0)
+    parts[2]:SetPoint("BOTTOMRIGHT", ref, "RIGHT", x2, -down)
+    parts[3]:SetPoint("TOPLEFT", ref, "LEFT", x1, -down)
+    parts[3]:SetPoint("BOTTOMRIGHT", ref, "BOTTOMRIGHT", x2, y2 - down)
 end
 
 -- Schrift wie Blizzards (deren Flag SLUG kennen wir nicht sicher: erst mit, sonst ohne)
@@ -55,9 +79,23 @@ local function Build()
     if not pcall(hp.SetStatusBarTexture, hp, BAR_ATLAS) then hp:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8") end
     hp:SetMinMaxValues(0, 1)
     hp:SetValue(1)
-    hp.bg = AtlasAround(hp, "BACKGROUND", BAR_BG_ATLAS, hp, 8, 9)
-    hp.selected = AtlasAround(hp, "OVERLAY", SELECTED_ATLAS, hp, 11, 9) -- Ziel ist immer ausgewaehlt
+    -- Hintergrund hinter beiden Balken (an P, liegt unter allen Kind-Rahmen); der Auswahlrahmen auf
+    -- eigener Ebene ueber beiden, sonst deckt die Ressource seinen unteren Teil zu
+    hp.bg = SlicedAtlas(P, "BACKGROUND", BAR_BG_ATLAS)
+    P.art = CreateFrame("Frame", nil, P)
+    P.art:SetAllPoints(P)
+    -- (der gelbe Rahmen ungeteilt: geteilt sah seine obere Kante falsch aus; gestreckt passt er)
+    hp.selected = P.art:CreateTexture(nil, "OVERLAY") -- Ziel ist immer ausgewaehlt
+    hp.selected:SetAtlas(SELECTED_ATLAS)
     P.hp = hp
+    -- meine Ressource direkt darunter (Lage: Attach)
+    local pp = CreateFrame("StatusBar", nil, P)
+    if not pcall(pp.SetStatusBarTexture, pp, BAR_ATLAS) then pp:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8") end
+    pp:SetPoint("TOPLEFT", hp, "BOTTOMLEFT")
+    pp:SetPoint("TOPRIGHT", hp, "BOTTOMRIGHT")
+    pp:SetHeight(PP_H)
+    P.pp = pp
+    P.art:SetFrameLevel(pp:GetFrameLevel() + 2) -- Rahmen ueber Leben und Ressource
     -- Name ueber dem Balken
     P.name = P:CreateFontString(nil, "OVERLAY")
     SetFontLike(P.name, NAME_FONT)
@@ -90,6 +128,15 @@ local function RefreshHealth()
         hp:SetMinMaxValues(0, UnitHealthMax("target"))
         hp:SetValue(UnitHealth("target"))
     end)
+end
+
+local function RefreshPower()
+    local pp = P.pp
+    pp:SetStatusBarColor(PowerColor("player"))
+    if not pcall(function()
+        pp:SetMinMaxValues(0, UnitPowerMax("player"))
+        pp:SetValue(UnitPower("player"))
+    end) then pp:SetValue(0) end
 end
 
 -- Farbe wie Blizzard sie setzt (feindlich rot, neutral gelb): von deren Balken uebernommen
@@ -158,14 +205,26 @@ end
 ------------------------------------------------------------------------
 -- An die Plakette des Ziels haengen
 ------------------------------------------------------------------------
--- Textur tex genau auf Blizzards Gegenstueck legen; fehlt es, mittig um region (w/h groesser)
-local function Overlay(tex, blizzard, region, w, h)
+-- Eine Textur auf Blizzards Gegenstueck legen, gleichmaessig um down nach unten gestreckt;
+-- fehlt es, mittig um region (w/h groesser)
+local function Stretch(tex, blizzard, region, w, h, down)
     tex:ClearAllPoints()
     if blizzard then
-        tex:SetAllPoints(blizzard)
+        tex:SetPoint("TOPLEFT", blizzard, "TOPLEFT")
+        tex:SetPoint("BOTTOMRIGHT", blizzard, "BOTTOMRIGHT", 0, -down)
     else
         tex:SetPoint("TOPLEFT", region, "TOPLEFT", -w / 2, h / 2)
-        tex:SetPoint("BOTTOMRIGHT", region, "BOTTOMRIGHT", w / 2, -h / 2)
+        tex:SetPoint("BOTTOMRIGHT", region, "BOTTOMRIGHT", w / 2, -h / 2 - down)
+    end
+end
+
+-- Streifen genau auf Blizzards Gegenstueck legen, unten um down laenger (Platz fuer die
+-- Ressource); fehlt es, mittig um region (w/h groesser)
+local function Overlay(parts, blizzard, region, w, h, down)
+    if blizzard then
+        PlaceSliced(parts, blizzard, 0, 0, 0, 0, down)
+    else
+        PlaceSliced(parts, region, -w / 2, h / 2, w / 2, -h / 2, down)
     end
 end
 
@@ -206,11 +265,13 @@ local function Attach(plate)
         P:ClearAllPoints()
         P:SetAllPoints(uf)
         P:SetFrameLevel(uf:GetFrameLevel() + 60) -- ueber Blizzards Stufe (Level 52)
+        P.art:SetFrameLevel(P.pp:GetFrameLevel() + 2) -- Rahmen ueber Leben und Ressource
         P.hp:ClearAllPoints()
         P.hp:SetAllPoints(hb)
-        -- Hintergrund und Auswahlrahmen genau auf Blizzards (deren Lage ist nicht auslesbar)
-        Overlay(P.hp.bg, hb.bgTexture, P.hp, 8, 9)
-        Overlay(P.hp.selected, hb.selectedBorder, P.hp, 11, 9)
+        -- Hintergrund und Auswahlrahmen auf Blizzards (deren Lage ist nicht auslesbar), um die
+        -- Ressource darunter verlaengert
+        Overlay(P.hp.bg, hb.bgTexture, P.hp, 8, 9, PP_H)
+        Stretch(P.hp.selected, hb.selectedBorder, P.hp, 11, 9, PP_H)
         P.name:ClearAllPoints()
         P.name:SetAllPoints(uf.name)
         P.level:ClearAllPoints()
@@ -237,6 +298,7 @@ end
 local function ShowPlate()
     CopyColor()
     RefreshHealth()
+    RefreshPower()
     RefreshName()
     RefreshLevel()
     ShowText()
@@ -263,6 +325,8 @@ for _, e in ipairs({ "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_NAME_UPDATE", "UNIT_
                      "UNIT_CLASSIFICATION_CHANGED", "UNIT_FACTION" }) do
     pcall(events.RegisterUnitEvent, events, e, "target")
 end
+local POWER_EVENTS = { UNIT_POWER_FREQUENT = true, UNIT_POWER_UPDATE = true, UNIT_MAXPOWER = true, UNIT_DISPLAYPOWER = true }
+for e in pairs(POWER_EVENTS) do pcall(events.RegisterUnitEvent, events, e, "player") end
 
 events:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
@@ -270,7 +334,9 @@ events:SetScript("OnEvent", function(_, event)
         Build()
     end
     if not P then return end
-    if event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
+    if POWER_EVENTS[event] then
+        if P.plate then RefreshPower() end
+    elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
         if P.plate then RefreshHealth() end
     elseif event == "UNIT_NAME_UPDATE" then
         if P.plate then RefreshName() end
