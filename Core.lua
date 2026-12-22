@@ -45,7 +45,7 @@ local TEST = {
     party1       = { name = "Tank", class = "WARRIOR", hp = 0.74, pp = 0.35, power = "RAGE", leader = true, motw = true },
     party2       = { name = "Magierin", class = "MAGE", hp = 0.55, pp = 0.90, far = true },
     party3       = { name = "Jaegerin", class = "HUNTER", hp = 1.00, pp = 0.60, power = "FOCUS", motw = true },
-    party4       = { name = "Schurke", class = "ROGUE", hp = 0.31, pp = 0.75, power = "ENERGY", dispel = true },
+    party4       = { name = "Schurke", class = "ROGUE", hp = 0.31, pp = 0.75, power = "ENERGY", dispel = true, offline = true },
 }
 
 local ORDER = { "player", "pet", "target", "targettarget", "focus", "party1", "party2", "party3", "party4", "party0" }

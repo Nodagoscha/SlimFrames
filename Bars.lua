@@ -1,6 +1,7 @@
 -- SlimFrames: Balken-Inhalte (Live-Werte)
 --   Zauber: CreateCastGlint (Player: Reflex an den Schneiden), AnchorCastGlint, UpdateCast
 --   UpdateHealth, UpdatePower, UpdateIdentity (Farben, Name, Klassen-Icon, Klammer-Kennzeichen Elite/Totenkopf)
+--   Offline (Gruppenmitglied): IsOffline, SetOffline, PaintOffline - grauer Balken, "Offline" statt Prozent
 --   Bedrohung: UpdateThreat, PaintThreat
 --   Klassen-Icon: UnitClassToken, SetClassIcon (nur Gruppenframes)
 
@@ -88,7 +89,43 @@ local function SetHpTextRaw(f, u)
     f.hpText:SetFormattedText("%.0f%%", UnitHealthPercent(u, true, CurveConstants.ScaleTo100))
 end
 
+------------------------------------------------------------------------
+-- Offline: Gruppenmitglied ohne Verbindung. f.offline setzt Update (UnitFrame.lua); solange es
+-- gilt, malen UpdateHealth/UpdatePower/UpdateIdentity den grauen Zustand statt der Live-Werte.
+------------------------------------------------------------------------
+local function IsOfflineRaw(u)
+    if not UnitExists(u) then return false end
+    local connected = UnitIsConnected(u)
+    if issecretvalue and issecretvalue(connected) then return false end -- nicht pruefbar: normal zeigen
+    return not connected
+end
+
+local function IsOffline(f)
+    if not f.isMember then return false end
+    local ok, off = pcall(IsOfflineRaw, f.unit)
+    return ok and off or false
+end
+
+-- Zustand merken, Texte und Klassen-Icon ausgrauen bzw. zuruecksetzen
+local function SetOffline(f, off)
+    f.offline = off
+    local c = off and 0.6 or 1
+    f.name:SetTextColor(c, c, c)
+    f.hpText:SetTextColor(c, c, c)
+    f.classIcon:SetDesaturated(off)
+    f.classIcon:SetAlpha(off and 0.5 or 1)
+end
+
+-- Voller grauer Lebensbalken, leere Ressource (letzte Werte waeren veraltet)
+local function PaintOffline(f)
+    f.hp:SetMinMaxValues(0, 1); f.hp:SetValue(1)
+    f.hp:SetStatusBarColor(0.35, 0.35, 0.35)
+    f.pp:SetMinMaxValues(0, 1); f.pp:SetValue(0)
+    f.hpText:SetText("Offline")
+end
+
 local function UpdateHealth(f)
+    if f.offline then PaintOffline(f) return end
     local u = f.unit
     pcall(SetHealthRaw, f, u)
     if not pcall(SetHpTextRaw, f, u) then f.hpText:SetText("") end
@@ -100,6 +137,7 @@ local function SetPowerRaw(f, u)
 end
 
 local function UpdatePower(f)
+    if f.offline then PaintOffline(f) return end
     pcall(SetPowerRaw, f, f.unit)
 end
 
@@ -210,12 +248,16 @@ local function UpdateIdentity(f)
     SetCapMarks(f, IsElite(u), IsSkull(u))
     f.name:SetText(UnitName(u))
     f.name:SetShown(DB.names)
+    if f.offline then PaintOffline(f) end -- Grau statt Klassenfarbe
 end
 
 -- fuer die anderen Dateien
 ns.CreateCastGlint = CreateCastGlint
 ns.AnchorCastGlint = AnchorCastGlint
 ns.UpdateCast = UpdateCast
+ns.IsOffline = IsOffline
+ns.SetOffline = SetOffline
+ns.PaintOffline = PaintOffline
 ns.UpdateHealth = UpdateHealth
 ns.UpdatePower = UpdatePower
 ns.PaintThreat = PaintThreat

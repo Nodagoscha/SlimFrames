@@ -12,6 +12,7 @@ local CreateHappiness, CreateLeaderIcon, CreatePvPIcon, CreateRaidIcon, PetHappi
 local ShowRangeDot, UpdateRangeDot = ns.ShowRangeDot, ns.UpdateRangeDot -- Markers.lua
 local LayoutBlockCaps = ns.LayoutBlockCaps -- Party.lua
 local CreateCastGlint, PaintThreat, SetClassIcon, UnitClassToken, UpdateCast, UpdateHealth, UpdateIdentity, UpdatePower, UpdateThreat = ns.CreateCastGlint, ns.PaintThreat, ns.SetClassIcon, ns.UnitClassToken, ns.UpdateCast, ns.UpdateHealth, ns.UpdateIdentity, ns.UpdatePower, ns.UpdateThreat -- Bars.lua
+local IsOffline, PaintOffline, SetOffline = ns.IsOffline, ns.PaintOffline, ns.SetOffline -- Bars.lua
 local RefreshNativeDots = ns.RefreshNativeDots -- Dots.lua
 local HasClassBar = ns.HasClassBar -- ClassBars.lua
 local CreateComboBar, RefreshCombo = ns.CreateComboBar, ns.RefreshCombo -- ComboPoints.lua
@@ -47,6 +48,8 @@ local function UpdateTest(f)
     SetCapMarks(f, d.elite == true, d.skull == true)
     f.name:SetText(isPlayer and UnitName("player") or d.name)
     f.name:SetShown(DB.names)
+    SetOffline(f, d.offline == true)
+    if f.offline then PaintOffline(f) end
     if f.happy then
         if isPlayer then ShowCombatDot(f, true)
         elseif f.isMember then ShowRangeDot(f, d.far == true)
@@ -101,6 +104,7 @@ end
 local function Update(f)
     if S.testMode then UpdateTest(f) return end
     if not UnitExists(f.unit) then ClearFrame(f) return end
+    SetOffline(f, IsOffline(f)) -- zuerst: die folgenden Teile richten sich danach
     UpdateHealth(f)
     UpdatePower(f)
     UpdateIdentity(f)
@@ -320,13 +324,15 @@ local function CreateUnitFrame(key)
         end)
     end
     if f.isMember then
-        -- Reichweite hat kein verlaessliches Event: 2x pro Sekunde abfragen, nur solange sichtbar
+        -- Reichweite hat kein verlaessliches Event: 2x pro Sekunde abfragen, nur solange sichtbar.
+        -- Offline gleich mit pruefen, falls UNIT_CONNECTION ausbleibt.
         local elapsed = 0
         f:SetScript("OnUpdate", function(self, dt)
             elapsed = elapsed + dt
             if elapsed < 0.5 then return end
             elapsed = 0
-            if not S.testMode then UpdateRangeDot(self) end
+            if S.testMode then return end
+            if IsOffline(self) ~= (self.offline or false) then Update(self) else UpdateRangeDot(self) end
         end)
     end
     f:SetScript("OnShow", Update)

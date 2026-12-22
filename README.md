@@ -28,7 +28,7 @@ Minimale Unit Frames fuer World of Warcraft: Player, Pet, Target, Target-of-Targ
 - Spiegeln (optional): Frames auf der rechten Bildschirmhaelfte laufen von rechts nach links (Balken, HP-Text, Klassen-Icon, DoT-Icons). Die DoT-Balken uebernehmen das erst nach /reload.
 - Namen (Standard an): Name links im HP-Balken, gespiegelt rechts; Details zeigt der Tooltip beim Drueberfahren.
 - Ziel des Ziels (Standard an): abgeschaltet ist der ToT-Frame komplett weg, auch im Test- und Verschiebemodus. Umschalten nur ausserhalb des Kampfs.
-- Gruppenframes: ganz oben stehe ich selbst (eigener Frame wie die anderen Mitglieder, mit Klassen-Icon, Krone, MdW-Markierung und HoTs), sobald ich in einer Gruppe bin; darunter die Mitglieder, 4 px Abstand. Solo ist der Gruppenblock ausgeblendet. Ist ein Mitglied ausser Reichweite (ca. 40 m), sitzt mittig auf seiner rechten Klammer ein roter Punkt (wie der Kampf-Punkt am Player); Testmodus: die Magierin.
+- Gruppenframes: ganz oben stehe ich selbst (eigener Frame wie die anderen Mitglieder, mit Klassen-Icon, Krone, MdW-Markierung und HoTs), sobald ich in einer Gruppe bin; darunter die Mitglieder, 4 px Abstand. Solo ist der Gruppenblock ausgeblendet. Ist ein Mitglied ausser Reichweite (ca. 40 m), sitzt mittig auf seiner rechten Klammer ein roter Punkt (wie der Kampf-Punkt am Player); Testmodus: die Magierin. Ist ein Mitglied offline, wird sein Frame grau: voller grauer Lebensbalken, leere Ressource, "Offline" statt der Prozentzahl, Name und Klassen-Icon ausgegraut, kein Reichweiten-Punkt; Testmodus: der Schurke.
 - Die Gruppenframes werden als Block verschoben und haben statt einzelner Klammern eine gemeinsame Klammer um den ganzen Block; sie waechst mit der Gruppengroesse (Enden fest, gerades Mittelstueck gestreckt).
 - Beim Ziehen im Verschiebemodus rasten Frames (Gruppe: der ganze Block) an der Bildschirmmitte ein, waagerecht und senkrecht, sobald sie ihr auf 12 Pixel nahe kommen; eine gelbe Hilfslinie zeigt das Einrasten.
 - Rechtsklick auf einen Frame im Verschiebemodus: Kontextmenue (horizontal/vertikal zentrieren, Position zuruecksetzen, Klassenfarben, Klassen-Icon, Spiegeln, Namen, Ziel des Ziels, Spickzettel Freund, Spickzettel Feind, Spickzettel fixieren, Entfluchen-Felder immer, Klammer-Form, Testmodus, Einstellungen, Verschieben beenden; dieselben Optionen wie im Einstellungsfenster).
@@ -49,7 +49,7 @@ Der Code ist nach Themen auf mehrere Dateien verteilt (Ladereihenfolge in `SlimF
 | `Media.lua` | Schriften, Klammer-Formen, Klinge-Texturen |
 | `Markers.lua` | Zufriedenheit/Kampf-Punkt, Zielmarkierung, Krone, PvP-Wappen |
 | `Party.lua` | gemeinsame Klammer um den Gruppenblock |
-| `Bars.lua` | Zauber-Reflex, Leben, Ressource, Bedrohung, Farben, Klassen-Icon |
+| `Bars.lua` | Zauber-Reflex, Leben, Ressource, Offline-Anzeige, Bedrohung, Farben, Klassen-Icon |
 | `Dots.lua` | Aura-Balken ueber Blizzards AuraContainer (My-DoTs, Klassenleisten), Testbalken; gemeinsamer Container-Aufbau fuer MdW und HoTs |
 | `Layout.lua` | Spiegeln, Groesse und Position der Frames |
 | `ClassBars.lua` | Klassenleisten: Blitzschlagschild, Jaeger-Aspekt, Dornen |

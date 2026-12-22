@@ -149,7 +149,7 @@ local function ShowRangeDot(f, far)
 end
 
 local function UpdateRangeDot(f)
-    if not UnitExists(f.unit) then f.happy:Hide() return end
+    if f.offline or not UnitExists(f.unit) then f.happy:Hide() return end -- offline: eigene Anzeige (Bars.lua)
     local ok, inRange = pcall(UnitInRange, f.unit)
     if not ok then f.happy:Hide() return end
     if issecretvalue and issecretvalue(inRange) then
