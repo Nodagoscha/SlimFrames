@@ -5,6 +5,7 @@
 ## Version: 0.2
 ## SavedVariables: SlimFramesDB
 ## SavedVariablesPerCharacter: SlimFramesCharDB
+## OptionalDeps: Masque
 
 # Reihenfolge wichtig: jede Datei holt sich am Anfang, was die davor ueber ns bereitstellen
 Core.lua

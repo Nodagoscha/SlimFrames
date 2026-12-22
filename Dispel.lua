@@ -9,9 +9,17 @@
 --   Option "Entfluchen-Felder immer" (DB.dispelBoxesAlways): an = dunkel mit Zauber-Icon sichtbar,
 --   aus = nur sichtbar, solange sie leuchten (klickbar bleiben sie immer).
 --   Immer dieselben Felder: noch nicht gelernte Zauber = Feld ausgegraut, ohne Wirkung.
---   Gespiegelter Frame (Klassen-Icon rechts): Felder links. Groesse steht beim Anlegen fest (/reload).
---   CreateDispel(f) -> f.dispel (Liste der Felder), RefreshDispel(f), HasDispel();
+--   Gespiegelter Frame (Klassen-Icon rechts): Felder links.
+--   Groesse: Frame-Hoehe x Faktor (DB.dispelScale, Regler "Entfluchen-Icons" wie am Spickzettel; BoxSize).
+--   Aendern nur ausserhalb des Kampfs (sichere Buttons): SetDispelScale -> ResizeBoxes. Das Leuchten
+--   haengt am Feld (bzw. an der Icon-Flaeche des Masque-Skins) und waechst darum mit.
+--   Abstand zwischen den Feldern: Regler "Entfluchen-Abstand" -1 .. 5 px (DB.dispelGap; Standard 2, mit Masque 4).
+--   CreateDispel(f) -> f.dispel (Liste der Felder), RefreshDispel(f), HasDispel(), GetDispelScale/SetDispelScale,
+--   GetDispelGap/SetDispelGap;
 --   Testmodus: TEST[unit].dispel (erstes Feld leuchtet)
+--   Masque (optional): Gruppe "SlimFrames > Entfluchen-Felder" zeichnet den Rahmen statt des duennen
+--   farbigen Rands; das Leuchten (Farbe + Debuff-Icon) fuellt dann nur die Icon-Flaeche des Skins,
+--   der Skin-Rahmen bleibt darum sichtbar. Option "immer" aus: Skin-Rahmen unsichtbar (wie der Rand).
 
 local ADDON, ns = ...
 local S = ns.state
@@ -42,9 +50,15 @@ local SLOTS = {
 }
 
 local FILTER = "HARMFUL|RAID"
-local GAP = 2     -- Abstand zwischen den Feldern
+local GAP = 2     -- Standard-Abstand zwischen den Feldern (mit Masque groesser, siehe unten; Regler: DB.dispelGap)
 local OUT = 4     -- Abstand von der Klammer
 local TEST_ICON = "Interface\\Icons\\Spell_Shadow_CurseOfTounges"
+
+-- Masque (optional), Skin waehlt man in /masque
+local LibStub = _G.LibStub
+local MSQ = LibStub and LibStub("Masque", true)
+local msqGroup = MSQ and MSQ:Group(ADDON, "Entfluchen-Felder")
+if msqGroup then GAP = 4 end -- Skin-Rahmen ragen oft ueber das Feld hinaus: sonst ueberlappen sie
 
 local function SpellName(id)
     if C_Spell and C_Spell.GetSpellName then return C_Spell.GetSpellName(id) end
@@ -133,24 +147,33 @@ local function AddEdges(parent, layer, col, a)
     return edges
 end
 
--- Leuchtendes Feld: volle Farbe, Debuff-Icon mit 2 px Rand. Fuer Blizzards Aura-Button
--- (icon = nil: Icon-Textur selbst anlegen und zurueckgeben) und den Testmodus
-local function BuildLit(parent, col)
+-- Leuchtendes Feld: volle Farbe, Debuff-Icon mit 2 px Rand. Fuer Blizzards Aura-Button und den
+-- Testmodus; gibt die Icon-Textur zurueck. area: Flaeche (mit Masque die Icon-Flaeche des Skins), sonst parent
+local function BuildLit(parent, col, area)
     local fill = parent:CreateTexture(nil, "ARTWORK", nil, 1)
-    fill:SetAllPoints(parent)
+    fill:SetAllPoints(area or parent)
     fill:SetColorTexture(col[1], col[2], col[3], 1)
     local icon = parent:CreateTexture(nil, "ARTWORK", nil, 2)
-    icon:SetPoint("TOPLEFT", 2, -2)
-    icon:SetPoint("BOTTOMRIGHT", -2, 2)
+    icon:SetPoint("TOPLEFT", fill, 2, -2)
+    icon:SetPoint("BOTTOMRIGHT", fill, -2, 2)
     icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     return icon
 end
 
+-- Masque-Rahmen eines Felds sichtbar/unsichtbar (Option "immer")
+local function MsqShown(box, on)
+    if not msqGroup then return end
+    for _, get in ipairs({ "GetNormal", "GetBackdrop", "GetGloss", "GetShadow" }) do
+        local r = MSQ[get] and MSQ[get](MSQ, box)
+        if r then r:SetAlpha(on and 1 or 0) end
+    end
+end
+
 -- Wird von Blizzard fuer den Aura-Button aufgerufen
-local function StyleButton(button, size, col)
-    button:SetSize(size, size)
+local function StyleButton(button, box, col, area)
+    button:SetSize(box:GetWidth(), box:GetHeight())
     button:SetAlpha(1)
-    local icon = BuildLit(button, col)
+    local icon = BuildLit(button, col, area)
     icon:Show()
     button:SetIcon(icon)
     -- Klicks und Tooltip gehoeren dem sicheren Feld darunter
@@ -193,17 +216,21 @@ local function NewBox(f, slot, index, size)
     -- Testmodus: eigenes Leuchten
     box.test = CreateFrame("Frame", nil, box)
     box.test:SetAllPoints(box)
-    BuildLit(box.test, col):SetTexture(TEST_ICON)
+    -- Leuchten am Feld (mit Masque nur auf der Icon-Flaeche des Skins): waechst mit der Feldgroesse
+    local area = msqGroup and box.icon or box
+    BuildLit(box.test, col, area):SetTexture(TEST_ICON)
     box.test:Hide()
     -- Blizzard laesst das Feld aufleuchten; nil, wenn der Client keinen Container kennt
     box.aura = NewHolderContainer(box, f.unit, "slimDispel" .. index, FILTER,
-        { includeDispelTypes = slot.types }, size, size, function(button) StyleButton(button, size, col) end)
+        { includeDispelTypes = slot.types }, size, size, function(button) StyleButton(button, box, col, area) end)
     if box.aura then
         box.aura:SetFrameLevel(box:GetFrameLevel() + 2)
         if box.aura.EnableMouse then pcall(box.aura.EnableMouse, box.aura, false) end
     end
     box:SetScript("OnEnter", BoxEnter)
     box:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    -- Masque legt Icon-Flaeche und Rahmen nach dem Skin fest; der duenne farbige Rand entfaellt dann
+    if msqGroup then msqGroup:AddButton(box, { Icon = box.icon }) end
     return box
 end
 
@@ -220,11 +247,14 @@ local function ApplySpells(f)
     end
 end
 
+-- Abstand zwischen den Feldern in px (Regler "Entfluchen-Abstand", -1 .. 5; negativ = Rahmen ueberlappen)
+local function GetDispelGap() return DB.dispelGap or GAP end
+
 -- Lage: rechts neben dem Frame hinter der Klammer, gespiegelt links (nur ausserhalb des Kampfs)
 local function PlaceBoxes(f)
     local out = (CapStyle().out or 0) + OUT
     for i, box in ipairs(f.dispel) do
-        local x = out + (i - 1) * (box:GetWidth() + GAP)
+        local x = out + (i - 1) * (box:GetWidth() + GetDispelGap())
         box:ClearAllPoints()
         if f.mirrored then
             box:SetPoint("RIGHT", f, "LEFT", -x, 0)
@@ -234,12 +264,35 @@ local function PlaceBoxes(f)
     end
 end
 
+-- Feldgroesse: Frame-Hoehe x Faktor (Regler "Entfluchen-Icons")
+local function GetDispelScale() return DB.dispelScale or 1 end
+local function BoxSize(f)
+    return math.max(1, math.floor(f:GetHeight() * GetDispelScale() + 0.5))
+end
+
+-- Neue Groesse fuer alle Felder eines Frames (nur ausserhalb des Kampfs): Feld, Blizzards
+-- Container-Raster, Lage; Masque richtet sich danach neu aus
+local function ResizeBoxes(f)
+    local size = BoxSize(f)
+    for i, box in ipairs(f.dispel) do
+        box:SetSize(size, size)
+        local c = box.aura
+        if c and c.SetAuraGroupLayout then
+            pcall(c.SetAuraGroupLayout, c, "slimDispel" .. i,
+                { elementWidth = size, elementHeight = size, elementSpacing = 0, lineSpacing = 0 })
+            if c.SetFlowLayoutMaximumLineSize then pcall(c.SetFlowLayoutMaximumLineSize, c, size) end
+            PokeContainer(c)
+        end
+    end
+    PlaceBoxes(f)
+end
+
 -- Nur Klassen mit Entfluchen, nur Player und Gruppe
 local function CreateDispel(f)
     local slots = SLOTS[PlayerClass()]
     if not slots or not (f.key == "player" or f.key:find("^party")) then return end
     if InCombatLockdown() then return end -- sichere Buttons nur ausserhalb des Kampfs anlegen
-    local size = math.floor(f:GetHeight() + 0.5)
+    local size = BoxSize(f)
     f.dispel = {}
     for i, slot in ipairs(slots) do f.dispel[i] = NewBox(f, slot, i, size) end
     ApplySpells(f)
@@ -258,7 +311,8 @@ local function RefreshDispel(f)
         box.bg:SetShown(always)
         box.icon:SetShown(always)
         box.icon:SetAlpha(box.known and 0.5 or 0.15) -- nicht gelernt: ausgegraut
-        for _, e in ipairs(box.edges) do e:SetShown(always) end
+        for _, e in ipairs(box.edges) do e:SetShown(always and not msqGroup) end
+        MsqShown(box, always)
         if S.testMode then
             if box.aura then box.aura:Hide() end
             box.test:SetShown(i == 1 and t.dispel == true)
@@ -287,6 +341,28 @@ ev:SetScript("OnEvent", function(_, event)
     end
 end)
 
+-- neuer Skin in /masque macht den Rahmen wieder sichtbar: danach Option "immer" erneut anwenden
+if msqGroup then
+    msqGroup:RegisterCallback(function()
+        C_Timer.After(0, function() for _, f in ipairs(boxFrames) do RefreshDispel(f) end end)
+    end)
+end
+
+-- Regler "Entfluchen-Icons" (Config.lua): Faktor 0.1 .. 2; im Kampf gesperrt (ohne Meldung je Schritt)
+local function SetDispelScale(v)
+    if InCombatLockdown() then return end
+    DB.dispelScale = v ~= 1 and v or nil
+    for _, f in ipairs(boxFrames) do ResizeBoxes(f) end
+    if msqGroup then msqGroup:ReSkin() end
+    for _, f in ipairs(boxFrames) do RefreshDispel(f) end -- Masque-Rahmen nach Option "immer"
+end
+
+local function SetDispelGap(v)
+    if InCombatLockdown() then return end
+    DB.dispelGap = v ~= GAP and v or nil
+    for _, f in ipairs(boxFrames) do PlaceBoxes(f) end
+end
+
 -- Hat meine Klasse Entfluchen-Zauber? (Optionen sonst ausgegraut)
 local function HasDispel() return SLOTS[PlayerClass()] ~= nil end
 
@@ -294,3 +370,7 @@ local function HasDispel() return SLOTS[PlayerClass()] ~= nil end
 ns.HasDispel = HasDispel
 ns.CreateDispel = CreateDispel
 ns.RefreshDispel = RefreshDispel
+ns.GetDispelScale = GetDispelScale
+ns.SetDispelScale = SetDispelScale
+ns.GetDispelGap = GetDispelGap
+ns.SetDispelGap = SetDispelGap

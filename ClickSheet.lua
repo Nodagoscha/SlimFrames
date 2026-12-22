@@ -3,7 +3,7 @@
 --   in einer Form gilt nur, was dort belegt ist). Je Fenster Zeile je Taste (vorerst nur Oben
 --   vorn/hinten, Seite vorn: SHOWN), Spalte je Modifier.
 --   Feste Felder als Buchstabe (Z = Ziel, M = Menue, A = Autolaufen), die Spalte des gehaltenen
---   Modifiers bekommt einen goldenen Rahmen. Felder wie auf der Aktionsleiste (RefreshUsable/
+--   Modifiers bekommt oben und unten einen goldenen Strich (1 px, GoldLines). Felder wie auf der Aktionsleiste (RefreshUsable/
 --   RefreshCooldowns/RefreshActive/RefreshRange): grau = nicht nutzbar, blau = zu wenig Mana,
 --   rot = Feind-Feld ausser Reichweite des Ziels, Abklingzeit inkl. GCD, gelber Rahmen solange
 --   aktiv (Autoangriff, Form, vorgemerkter Zauber), Anzahl bei Gegenstaenden. Makros zaehlen als
@@ -20,17 +20,21 @@
 --   per Alpha weg, sichtbar im Kampf, mit Ziel, verletzt oder bei Mouseover; Test-/Verschiebemodus voll.
 --   Sichtbarkeit je Fenster und Positionen je Charakter (SlimFramesCharDB: sheetFriend, sheetHarm,
 --   sheetPos, sheetHarmPos; alte Option sheet = beide wird beim Laden umgestellt).
---   Fixiert (SlimFramesCharDB: sheetLocked): nur Icons und goldener Spaltenrahmen, kein Hintergrund,
+--   Fixiert (SlimFramesCharDB: sheetLocked): nur Icons und goldene Spaltenstriche, kein Hintergrund,
 --   keine Beschriftung, nicht verschiebbar (der Hintergrund klickt durch). Wie Bartender fixiert:
 --   herausziehen nur mit Shift, hineinziehen geht immer, Rechtsklick leert nicht; Tooltip bleibt.
 --   SetupClickSheet() nach SetupClickCast, ToggleClickSheet() (/slim spick),
 --   IsClickSheetShown(block)/SetClickSheetShown(block, an) (0 = Freund, 1 = Feind), IsClickSheetLocked/SetClickSheetLocked,
 --   GetClickSheetScale/SetClickSheetScale (Icongroesse als Faktor; Optionen, Config.lua),
+--   GetClickSheetGap/SetClickSheetGap (Abstand zwischen den Feldern -1 .. 5 px, Standard 0; je Charakter: sheetGap),
+--   GetClickSheetCdFrom/SetClickSheetCdFrom (Abklingzahlen ab diesem Faktor, Standard 0.5; Schrift waechst mit ICON),
 --   RefreshClickSheet() ruft ClickCast.lua nach jeder Aenderung (ueber ns, wird spaeter geladen)
+--   Masque (optional, OptionalDeps): Felder in der Gruppe "SlimFrames > Spickzettel" (CreateSlot),
+--   nach jeder Groessenaenderung ReSkin (Layout). Ohne Masque bleibt alles wie bisher.
 --
 -- Inhalt: Hilfen (Label, FormName) - Felder (Locked, SlotOnEnter, Belegen: Target/Drop/Take/Clear, ApplyCast, Chrome, CreateSlot) - Zustand wie Aktionsleiste
 --   (Resolve, UsableRaw, RefreshUsable, RefreshCooldowns, RefreshActive, RefreshRange, RefreshCounts), Rang-Warnung (RankOf, BookRanks, RefreshRanks, HookBooks) - Refresh -
---   Layout (Groesse/Lage nach ICON), Build (Hub fuer Ereignisse + zwei Fenster) - Toggle/Setup/Optionen (ApplyLock, Scale)
+--   Layout (Groesse/Lage nach ICON), Build (Hub fuer Ereignisse + zwei Fenster) - Toggle/Setup/Optionen (ApplyLock, Scale, CdNumbers)
 
 local ADDON, ns = ...
 local S = ns.state
@@ -53,9 +57,8 @@ for _, k in ipairs(KEYS) do
     if SHOWN[k.key] then ROWS[#ROWS + 1] = k end
 end
 
--- Standardgroesse der Aktionsleiste. Zeilen ohne Abstand; zwischen den Spalten 2 px fuer den
--- goldenen Rahmen (1 px) um die ganze Spalte des gehaltenen Modifiers
-local ICON_BASE, GAP = 36, 2
+-- Standardgroesse der Aktionsleiste; GAP = Abstand zwischen den Feldern (Regler, SlimFramesCharDB: sheetGap)
+local ICON_BASE, GAP = 36, 0
 local ICON = ICON_BASE -- aktuelle Feldgroesse = ICON_BASE * Faktor (SlimFramesCharDB: sheetScale)
 local ROW_W = 70        -- Breite der Tastennamen
 local TOP = -32         -- erste Zeile unter Titel und Modifier-Namen
@@ -63,10 +66,19 @@ local MOD_SHORT = { "-", "Sh", "Strg", "Alt" } -- Spaltenkoepfe, Reihenfolge wie
 local SHORT = { ["1"] = "Z", ["2"] = "M", ["4"] = "A" } -- feste Felder: Ziel, Menue, Autolaufen
 
 local RANGE_INTERVAL = 0.2 -- Sekunden zwischen Reichweiten-Pruefungen
+local CD_FROM = 0.5 -- Standard: Abklingzahlen ab diesem Icon-Faktor (SlimFramesCharDB: sheetCdFrom)
+
+-- Schrift der Abklingzahlen fuer alle Felder; Groesse folgt ICON (ApplyCdNumbers)
+local cdFont = CreateFont("SlimFrames_SheetCdFont")
+cdFont:SetFont(FONT, 16, "OUTLINE") -- vorlaeufig, bis SetClickSheetScale die Groesse setzt
 
 -- sheet: unsichtbarer Hub (Ereignisse, Sichtbarkeit beider Fenster) mit
 --   sheet.wins[0] = Freund, sheet.wins[1] = Feind; sheet.slots/.chrome ueber beide Fenster
 local sheet
+-- Masque (optional): eigene Gruppe "SlimFrames > Spickzettel", Skin waehlt man in /masque
+local LibStub = _G.LibStub
+local MSQ = LibStub and LibStub("Masque", true)
+local msqGroup = MSQ and MSQ:Group(ADDON, "Spickzettel")
 local WIN_POS = { [0] = "sheetPos", [1] = "sheetHarmPos" } -- gespeicherte Position je Fenster
 local WIN_SHOWN = { [0] = "sheetFriend", [1] = "sheetHarm" } -- gespeicherte Sichtbarkeit je Fenster
 
@@ -176,6 +188,20 @@ local function StopMove(win)
     ClickDB()[WIN_POS[win.block]] = { p, rp, x, y }
 end
 
+-- Masque-Rahmen eines Felds: im fixierten Zettel bei leerem Feld unsichtbar (wie der Feld-Hintergrund)
+local function MsqEmpty(s)
+    if not msqGroup then return end
+    local a = (Locked() and not s.icon:IsShown()) and 0 or 1
+    for _, get in ipairs({ "GetNormal", "GetBackdrop", "GetGloss", "GetShadow" }) do
+        local r = MSQ[get] and MSQ[get](MSQ, s)
+        if r then r:SetAlpha(a) end
+    end
+end
+
+local function MsqEmptyAll()
+    if sheet then for _, s in ipairs(sheet.slots) do MsqEmpty(s) end end
+end
+
 -- Teil, der im fixierten Zettel verschwindet (Beschriftung, Feld-Hintergrund)
 local function Chrome(region)
     sheet.chrome[#sheet.chrome + 1] = region
@@ -194,11 +220,12 @@ local function CreateSlot(win, mod, k, harm)
     s.icon = s:CreateTexture(nil, "ARTWORK")
     s.icon:SetAllPoints() -- volle Feldgroesse, ohne Rand
     s.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    -- Abklingzeit (inkl. GCD), ohne Zahlen: dafuer sind die Felder zu klein
+    -- Abklingzeit (inkl. GCD)
     s.cd = CreateFrame("Cooldown", nil, s, "CooldownFrameTemplate")
     s.cd:SetAllPoints(s.icon)
     s.cd:SetDrawEdge(false)
-    if s.cd.SetHideCountdownNumbers then s.cd:SetHideCountdownNumbers(true) end
+    -- Zahlen erst ab einer Icongroesse (ApplyCdNumbers), in eigener Schrift passend zur Feldgroesse
+    if s.cd.SetCountdownFont then s.cd:SetCountdownFont("SlimFrames_SheetCdFont") end
     -- gelber Rahmen solange aktiv, wie das "checked" der Aktionsleiste
     s.active = s:CreateTexture(nil, "OVERLAY")
     s.active:SetAllPoints()
@@ -207,6 +234,8 @@ local function CreateSlot(win, mod, k, harm)
     s.active:Hide()
     -- Hervorhebung beim Ueberfahren, wie auf der Aktionsleiste
     s:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    -- beim Druecken kurz dunkler, wie ein Aktionsbutton: der Klick ist angekommen
+    s:SetPushedTexture("Interface\\Buttons\\UI-Quickslot-Depress")
     -- Anzahl (Gegenstaende), ueber der Abklingzeit
     local over = CreateFrame("Frame", nil, s)
     over:SetAllPoints()
@@ -243,6 +272,13 @@ local function CreateSlot(win, mod, k, harm)
     s:HookScript("PostClick", SlotPostClick)
     s:SetScript("OnEnter", SlotOnEnter)
     s:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    -- Masque zeichnet Rahmen, Hervorhebung, Gedrueckt und Aktiv im gewaehlten Skin
+    if msqGroup then
+        msqGroup:AddButton(s, {
+            Icon = s.icon, Cooldown = s.cd, Count = s.count, Checked = s.active,
+            Highlight = s:GetHighlightTexture(), Pushed = s:GetPushedTexture(),
+        })
+    end
     return s
 end
 
@@ -483,6 +519,7 @@ local function RefreshClickSheet()
         local icon = BindingIcon(b)
         s.icon:SetTexture(icon or nil)
         s.icon:SetShown(icon ~= nil)
+        MsqEmpty(s)
         ApplyCast(s)
     end
     local form = FormName()
@@ -512,47 +549,78 @@ local function ColX(c)
     return 6 + ROW_W + (c - 1) * (ICON + GAP)
 end
 
+-- y (Oberkante) einer Zeile im Fenster
+local function RowY(r)
+    return TOP - (r - 1) * (ICON + GAP)
+end
+
+-- Goldener Strich (LINE_H) ueber und unter der Spalte des gehaltenen Modifiers, so breit wie die Spalte
+local LINE_H = 1
+local function GoldLines(parent)
+    local f = CreateFrame("Frame", nil, parent)
+    f:SetAllPoints(parent) -- gueltiges Rechteck; die Striche haengen am Fenster (Layout)
+    f.top = f:CreateTexture(nil, "OVERLAY")
+    f.bot = f:CreateTexture(nil, "OVERLAY")
+    for _, t in ipairs({ f.top, f.bot }) do t:SetColorTexture(1, 0.82, 0, 1) end
+    f:SetAlpha(0)
+    return f
+end
+
+-- Goldene Striche ausserhalb der Spalte: direkt ueber dem obersten und unter dem untersten Feld.
+-- Mit Masque an der Aussenkante des Skin-Rahmens (Normal-Textur; Simplicity z. B. 42 px bei 36 px Icon),
+-- sonst lagen sie auf dem Rahmen; ohne Masque an der Feldkante. Nach Layout und Skin-Wechsel.
+local function PlaceGoldLines()
+    if not sheet then return end
+    for _, s in ipairs(sheet.slots) do
+        if s.row == 1 or s.row == #ROWS then
+            local lines = sheet.wins[s.harm and 1 or 0].cols[s.col].frame
+            local edge = msqGroup and MSQ.GetNormal and MSQ:GetNormal(s) or s
+            local t = s.row == 1 and lines.top or lines.bot
+            -- die Rahmen-Textur hat aussen einen durchsichtigen Saum (Simplicity: 1 von 42): um ihn nach
+            -- innen, mindestens 1 Bildschirmpixel; ohne Masque kein Saum
+            local d = msqGroup and ICON / 36 or 0
+            local m = msqGroup and 1 or 0
+            local point = PixelUtil and PixelUtil.SetPoint or function(r, p1, rel, p2, x, y) r:SetPoint(p1, rel, p2, x, y) end
+            t:ClearAllPoints()
+            if t == lines.top then
+                point(t, "BOTTOMLEFT", edge, "TOPLEFT", d, -d, m, m)
+                point(t, "BOTTOMRIGHT", edge, "TOPRIGHT", -d, -d, m, m)
+            else
+                point(t, "TOPLEFT", edge, "BOTTOMLEFT", d, d, m, m)
+                point(t, "TOPRIGHT", edge, "BOTTOMRIGHT", -d, d, m, m)
+            end
+            -- PixelUtil: auf echte Bildschirmpixel einrasten, sonst verschwimmt der duenne Strich
+            if PixelUtil then PixelUtil.SetHeight(t, LINE_H) else t:SetHeight(LINE_H) end
+        end
+    end
+end
+
 -- Groesse und Lage aller Teile nach ICON (beim Aufbau und wenn sich der Faktor aendert)
 local function Layout()
     for block = 0, 1 do
         local win = sheet.wins[block]
-        win:SetSize(ColX(#MODS) + ICON + 6, -TOP + #ROWS * ICON + 6)
+        win:SetSize(ColX(#MODS) + ICON + 6, -RowY(#ROWS) + ICON + 6)
         win.title:ClearAllPoints()
         win.title:SetPoint("TOPLEFT", ColX(1), -4)
         for c, col in ipairs(win.cols) do
             local x = ColX(c)
             col.label:ClearAllPoints()
             col.label:SetPoint("BOTTOM", win, "TOPLEFT", x + ICON / 2, TOP - 2)
-            -- Rahmen 1 px ausserhalb der Spalte
-            col.frame:ClearAllPoints()
-            col.frame:SetPoint("TOPLEFT", x - 1, TOP + 1)
-            col.frame:SetSize(ICON + 2, #ROWS * ICON + 2)
         end
         for r, fs in ipairs(win.rowLabels) do
             fs:ClearAllPoints()
-            fs:SetPoint("LEFT", win, "TOPLEFT", 6, TOP - (r - 1) * ICON - ICON / 2)
+            fs:SetPoint("LEFT", win, "TOPLEFT", 6, RowY(r) - ICON / 2)
         end
     end
     for _, s in ipairs(sheet.slots) do
         s:SetSize(ICON, ICON)
         s:ClearAllPoints()
-        s:SetPoint("TOPLEFT", ColX(s.col), TOP - (s.row - 1) * ICON)
+        s:SetPoint("TOPLEFT", ColX(s.col), RowY(s.row))
     end
+    if msqGroup then msqGroup:ReSkin(); MsqEmptyAll() end -- Masque richtet sich nach der Feldgroesse
+    PlaceGoldLines()
 end
 
--- Goldener Rahmen aus vier 1-px-Kanten (keine Flaeche: leere Felder bleiben leer)
-local function GoldFrame(parent)
-    local f = CreateFrame("Frame", nil, parent)
-    for _, e in ipairs({ { "TOPLEFT", "TOPRIGHT", "h" }, { "BOTTOMLEFT", "BOTTOMRIGHT", "h" },
-                         { "TOPLEFT", "BOTTOMLEFT", "w" }, { "TOPRIGHT", "BOTTOMRIGHT", "w" } }) do
-        local t = f:CreateTexture(nil, "OVERLAY")
-        t:SetColorTexture(1, 0.82, 0, 0.9)
-        t:SetPoint(e[1]); t:SetPoint(e[2])
-        if e[3] == "h" then t:SetHeight(1) else t:SetWidth(1) end
-    end
-    f:SetAlpha(0)
-    return f
-end
 
 -- Ein Fenster: block 0 = Freund, 1 = Feind. Ohne gespeicherte Position steht Feind rechts neben Freund.
 local function BuildWindow(block)
@@ -573,10 +641,10 @@ local function BuildWindow(block)
     win.title = Chrome(Label(win, block == 0 and "Freund" or "Feind", 10))
     if block == 0 then win.title:SetTextColor(0.4, 1, 0.4) else win.title:SetTextColor(1, 0.35, 0.35) end
 
-    -- Spalten: Kopf + goldener Rahmen (solange der Modifier gehalten wird)
+    -- Spalten: Kopf + goldene Striche oben und unten (solange der Modifier gehalten wird)
     win.cols = {}
     for c = 1, #MODS do
-        win.cols[c] = { label = Chrome(Label(win, MOD_SHORT[c], 8)), frame = GoldFrame(win) }
+        win.cols[c] = { label = Chrome(Label(win, MOD_SHORT[c], 8)), frame = GoldLines(win) }
     end
 
     -- Zeilen: Tastenname + Felder
@@ -680,6 +748,10 @@ local function Build()
     end)
     sheet:SetScript("OnHide", function(self) self:UnregisterAllEvents() end)
     sheet:Hide()
+    -- neuer Skin in /masque macht den Rahmen wieder sichtbar: danach leere Felder erneut ausblenden
+    if msqGroup then
+        msqGroup:RegisterCallback(function() C_Timer.After(0, function() MsqEmptyAll(); PlaceGoldLines() end) end)
+    end
 end
 
 ------------------------------------------------------------------------
@@ -717,10 +789,11 @@ local function ToggleClickSheet()
     ApplyShown()
 end
 
--- Fixiert: nur Icons + goldener Rahmen, Hintergrund klickt durch; sonst voller Zettel
+-- Fixiert: nur Icons + goldene Spaltenstriche, Hintergrund klickt durch; sonst voller Zettel
 local function ApplyLock()
     local locked = Locked()
     for _, r in ipairs(sheet.chrome) do r:SetShown(not locked) end
+    MsqEmptyAll()
     for block = 0, 1 do
         local win = sheet.wins[block]
         win:SetBackdropColor(0.05, 0.05, 0.07, locked and 0 or 0.85)
@@ -741,11 +814,46 @@ local function GetClickSheetScale()
     return db and db.sheetScale or 1
 end
 
+-- Abklingzahlen ab welchem Icon-Faktor (0.1 .. 2)
+local function GetClickSheetCdFrom()
+    local db = ClickDB()
+    return db and db.sheetCdFrom or CD_FROM
+end
+
+-- Zahlen an/aus je nach Faktor, Schrift passend zu ICON (etwa halbe Feldhoehe, mit Kontur)
+local function ApplyCdNumbers()
+    local show = GetClickSheetScale() >= GetClickSheetCdFrom() - 0.001 -- Regler-Schritte sind Kommazahlen
+    cdFont:SetFont(FONT, math.max(6, math.floor(ICON * 0.45 + 0.5)), "OUTLINE")
+    for _, s in ipairs(sheet.slots) do
+        if s.cd.SetHideCountdownNumbers then s.cd:SetHideCountdownNumbers(not show) end
+    end
+end
+
+local function SetClickSheetCdFrom(f)
+    if not sheet then return end
+    ClickDB().sheetCdFrom = f ~= CD_FROM and f or nil
+    ApplyCdNumbers()
+end
+
+-- Abstand zwischen den Feldern in px (-1 .. 5; negativ = Rahmen ueberlappen)
+local function GetClickSheetGap()
+    local db = ClickDB()
+    return db and db.sheetGap or 0
+end
+
+local function SetClickSheetGap(v)
+    if not sheet or InCombatLockdown() then return end -- Schieberegler: ohne Meldung je Schritt
+    ClickDB().sheetGap = v ~= 0 and v or nil
+    GAP = v
+    Layout()
+end
+
 local function SetClickSheetScale(f)
     if not sheet or InCombatLockdown() then return end -- Schieberegler: ohne Meldung je Schritt
     ClickDB().sheetScale = f ~= 1 and f or nil
     ICON = math.max(1, math.floor(ICON_BASE * f + 0.5))
     Layout()
+    ApplyCdNumbers()
 end
 
 local function SetupClickSheet()
@@ -754,6 +862,7 @@ local function SetupClickSheet()
     if db.sheet then db.sheetFriend, db.sheetHarm = true, true end -- alte Option "Spickzettel" (beide)
     db.sheet = nil
     Build()
+    GAP = GetClickSheetGap()
     SetClickSheetScale(GetClickSheetScale())
     ApplyLock()
     ApplyShown()
@@ -772,4 +881,8 @@ ns.IsClickSheetLocked = Locked
 ns.SetClickSheetLocked = SetClickSheetLocked
 ns.GetClickSheetScale = GetClickSheetScale
 ns.SetClickSheetScale = SetClickSheetScale
+ns.GetClickSheetGap = GetClickSheetGap
+ns.SetClickSheetGap = SetClickSheetGap
+ns.GetClickSheetCdFrom = GetClickSheetCdFrom
+ns.SetClickSheetCdFrom = SetClickSheetCdFrom
 ns.RefreshClickSheet = RefreshClickSheet

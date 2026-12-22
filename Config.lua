@@ -13,10 +13,13 @@ local ApplyAll, ApplyMirrorAll = ns.ApplyAll, ns.ApplyMirrorAll -- Layout.lua
 local CenterFrame, MoveRoot, ResetAllPositions, ResetFramePosition = ns.CenterFrame, ns.MoveRoot, ns.ResetAllPositions, ns.ResetFramePosition -- Mover.lua
 local ApplyVisibility, EndModes, NotInCombat, SetTestMode, SetUnlocked, Update = ns.ApplyVisibility, ns.EndModes, ns.NotInCombat, ns.SetTestMode, ns.SetUnlocked, ns.Update -- UnitFrame.lua
 local RefreshTargetPlate = ns.RefreshTargetPlate -- TargetPlate.lua
-local HasDispel = ns.HasDispel -- Dispel.lua
+local GetDispelScale, HasDispel, SetDispelScale = ns.GetDispelScale, ns.HasDispel, ns.SetDispelScale -- Dispel.lua
+local GetDispelGap, SetDispelGap = ns.GetDispelGap, ns.SetDispelGap -- Dispel.lua
 local HasCombo = ns.HasCombo -- ComboPoints.lua
 local GetClickSheetScale, IsClickSheetLocked, IsClickSheetShown = ns.GetClickSheetScale, ns.IsClickSheetLocked, ns.IsClickSheetShown -- ClickSheet.lua
 local SetClickSheetLocked, SetClickSheetScale, SetClickSheetShown = ns.SetClickSheetLocked, ns.SetClickSheetScale, ns.SetClickSheetShown -- ClickSheet.lua
+local GetClickSheetCdFrom, SetClickSheetCdFrom = ns.GetClickSheetCdFrom, ns.SetClickSheetCdFrom -- ClickSheet.lua
+local GetClickSheetGap, SetClickSheetGap = ns.GetClickSheetGap, ns.SetClickSheetGap -- ClickSheet.lua
 
 local panel
 
@@ -105,7 +108,7 @@ local function MakeCheck(parent, label, y, get, set, enabled)
     return b
 end
 
-local function MakeSlider(parent, label, y, min, max, step, get, set)
+local function MakeSlider(parent, label, y, min, max, step, get, set, enabled)
     local fs = parent:CreateFontString(nil, "OVERLAY")
     fs:SetFont(FONT, 12, "")
     fs:SetPoint("TOPLEFT", 14, y)
@@ -126,6 +129,12 @@ local function MakeSlider(parent, label, y, min, max, step, get, set)
     end
     s:SetValue(get()); txt(get())
     s:SetScript("OnValueChanged", function(_, v) txt(v); set(v) end)
+    -- enabled() = false: ausgegraut und nicht bedienbar (nie verstecken)
+    if enabled and not enabled() then
+        s:EnableMouse(false)
+        s:SetAlpha(0.4)
+        fs:SetTextColor(0.5, 0.5, 0.5)
+    end
     return s
 end
 
@@ -273,7 +282,11 @@ local function BuildPanel()
         function() return DB.width end,
         function(v) DB.width = v; ApplyAll() end)
     MakeSlider(panel, "Spickzettel-Icons", y - 76, 0.1, 2, 0.05, GetClickSheetScale, SetClickSheetScale)
-    y = y - 38 -- Platz fuer den Regler
+    MakeSlider(panel, "Spickzettel-Zahlen ab", y - 114, 0.1, 2, 0.05, GetClickSheetCdFrom, SetClickSheetCdFrom)
+    MakeSlider(panel, "Spickzettel-Abstand", y - 152, -1, 5, 1, GetClickSheetGap, SetClickSheetGap)
+    MakeSlider(panel, "Entfluchen-Icons", y - 190, 0.1, 2, 0.05, GetDispelScale, SetDispelScale, HasDispel)
+    MakeSlider(panel, "Entfluchen-Abstand", y - 228, -1, 5, 1, GetDispelGap, SetDispelGap, HasDispel)
+    y = y - 190 -- Platz fuer die Spickzettel- und Entfluchen-Regler
     MakeMediaPicker(panel, y - 78, {
         label = "Schrift", default = "Standard", list = FontList, font = FontPath, -- jeder Eintrag in seiner Schrift
         get = function() return DB.font end,
