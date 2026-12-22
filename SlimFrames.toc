@@ -1,9 +1,9 @@
 ## Interface: 16001
 ## Title: SlimFrames
-## Notes: Minimale Unit Frames. Player, Pet, Target, Target-of-Target, Focus, Gruppe. /slim oeffnet die Einstellungen, /slim test zeigt Beispieldaten, /slim spick den Spickzettel der Klick-Zauber.
+## Notes: Minimale Unit Frames. Player, Pet, Target, Target-of-Target, Focus, Gruppe. /slim oeffnet die Einstellungen, /slim test zeigt Beispieldaten, /slim spick den Spickzettel der Klick-Zauber, /slim verkauft die Verkaeufe im Auktionshaus, /slim scan scannt die Preise.
 ## Author: Stefan
 ## Version: 0.2
-## SavedVariables: SlimFramesDB
+## SavedVariables: SlimFramesDB, SlimFramesPrices
 ## SavedVariablesPerCharacter: SlimFramesCharDB
 ## OptionalDeps: Masque
 
@@ -28,5 +28,7 @@ UnitFrame.lua
 ClickCast.lua
 ClickSheet.lua
 HealMark.lua
+AuctionScan.lua
+Auction.lua
 Config.lua
 Init.lua
