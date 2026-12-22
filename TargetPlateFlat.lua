@@ -259,12 +259,20 @@ local function BlizzLevelText(uf)
     return nil
 end
 
--- Farbe auf fs uebernehmen; false, wenn es Blizzards Text nicht gibt
+-- Weiss = Blizzard hat (noch) nicht gefaerbt; Fehler (secret value) gilt auch als ungefaerbt
+local function IsWhite(r, g, b)
+    return r > 0.95 and g > 0.95 and b > 0.95
+end
+
+-- Farbe auf fs uebernehmen; false, wenn es Blizzards Text nicht gibt oder er nur weiss ist
+-- (dann bleibt unsere Schwierigkeitsfarbe aus SetLevelRaw stehen)
 local function CopyLevelColor(fs, uf)
     local b = BlizzLevelText(uf)
     if not b then return false end
     local ok, r, g, bl = pcall(b.GetTextColor, b)
     if not ok or not r then return false end
+    local okW, white = pcall(IsWhite, r, g, bl)
+    if not okW or white then return false end
     return pcall(fs.SetTextColor, fs, r, g, bl)
 end
 
