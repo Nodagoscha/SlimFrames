@@ -20,6 +20,7 @@ local CreateUnitFrame, EndModes, HideBlizzard, SetTestMode, Update = ns.CreateUn
 local SetupClickCast, ToggleClickDebug = ns.SetupClickCast, ns.ToggleClickDebug -- ClickCast.lua
 local SetupClickSheet, ToggleClickSheet = ns.SetupClickSheet, ns.ToggleClickSheet -- ClickSheet.lua
 local SetupHealMark = ns.SetupHealMark -- HealMark.lua
+local SetupMinimap = ns.SetupMinimap -- Minimap.lua
 local BuildPanel, RefreshPanel, TogglePanel = ns.BuildPanel, ns.RefreshPanel, ns.TogglePanel -- Config.lua
 
 -- Einstellungen laden: gespeicherte Werte in die feste DB-Tabelle (siehe Core.lua), fehlende
@@ -59,6 +60,7 @@ local function BuildFrames()
     SetupClickSheet() -- Spickzettel (braucht die Klick-Daten)
     SetupHealMark() -- Heil-Marker Nachwachsen/Heilende Beruehrung (Raenge aus den Klick-Daten)
     BuildPanel()
+    SetupMinimap() -- Minimap-Symbol und Eintrag im Addonmenue
 end
 
 local ev = CreateFrame("Frame")

@@ -3,10 +3,17 @@
 ## Notes: Minimale Unit Frames. Player, Pet, Target, Target-of-Target, Focus, Gruppe. /slim oeffnet die Einstellungen, /slim test zeigt Beispieldaten, /slim spick den Spickzettel der Klick-Zauber.
 ## Author: Stefan
 ## Version: 0.2
+## IconTexture: Interface\AddOns\SlimFrames\Media\Symbol
 # SlimFramesPrices: alte Preise, bis das Addon SlimAuction sie abholt (danach leer)
 ## SavedVariables: SlimFramesDB, SlimFramesPrices
 ## SavedVariablesPerCharacter: SlimFramesCharDB
 ## OptionalDeps: Masque
+
+# Bibliotheken (Minimap-Symbol, Addonmenue)
+Libs\LibStub.lua
+Libs\CallbackHandler-1.0.lua
+Libs\LibDataBroker-1.1.lua
+Libs\LibDBIcon-1.0.lua
 
 # Reihenfolge wichtig: jede Datei holt sich am Anfang, was die davor ueber ns bereitstellen
 Core.lua
@@ -29,5 +36,6 @@ UnitFrame.lua
 ClickCast.lua
 ClickSheet.lua
 HealMark.lua
+Minimap.lua
 Config.lua
 Init.lua

@@ -20,6 +20,7 @@ local GetClickSheetScale, IsClickSheetLocked, IsClickSheetShown = ns.GetClickShe
 local SetClickSheetLocked, SetClickSheetScale, SetClickSheetShown = ns.SetClickSheetLocked, ns.SetClickSheetScale, ns.SetClickSheetShown -- ClickSheet.lua
 local GetClickSheetCdFrom, SetClickSheetCdFrom = ns.GetClickSheetCdFrom, ns.SetClickSheetCdFrom -- ClickSheet.lua
 local GetClickSheetGap, SetClickSheetGap = ns.GetClickSheetGap, ns.SetClickSheetGap -- ClickSheet.lua
+local IsMinimapShown, SetMinimapShown = ns.IsMinimapShown, ns.SetMinimapShown -- Minimap.lua
 
 local panel
 
@@ -73,6 +74,7 @@ local OPTIONS = {
     -- Entfluchen (Dispel.lua): Felder neben den Frames immer zeigen oder nur beim Aufleuchten
     { label = "Entfluchen-Felder immer", get = function() return DB.dispelBoxesAlways ~= false end,
       set = function(v) DB.dispelBoxesAlways = v; UpdateAllFrames() end, enabled = HasDispel },
+    { label = "Minimap-Symbol", get = IsMinimapShown, set = SetMinimapShown },
 }
 
 local function SetCapStyle(name)
@@ -263,12 +265,12 @@ local function BuildPanel()
     cx:SetFont(FONT, 14, "OUTLINE"); cx:SetPoint("CENTER"); cx:SetText("x")
     close:SetScript("OnClick", function() panel:Hide() end)
 
-    -- Ein/Aus: zuerst die Modi, dann OPTIONS; je Zeile 24 px
+    -- Ein/Aus: zuerst die Modi, dann OPTIONS; je Zeile 22 px
     local y = -34
     panel.checks = {}
     local function check(label, get, set, enabled)
         panel.checks[#panel.checks + 1] = MakeCheck(panel, label, y, get, set, enabled)
-        y = y - 24
+        y = y - 22
     end
     check("Frames verschieben", function() return S.unlocked end, SetUnlocked)
     check("Testmodus (Beispieldaten)", function() return S.testMode end, SetTestMode)
