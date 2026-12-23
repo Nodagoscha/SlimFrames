@@ -1,7 +1,8 @@
 -- SlimFrames: Start und globale Events, /slim
 --   ADDON_LOADED: gespeicherte Einstellungen laden; PLAYER_LOGIN: Frames bauen.
 --   Danach: Kampf an/aus, Ziel, Erholung, Gruppe/Leiter, PvP-Flag.
---   /slim = Fenster, /slim test = Testmodus, /slim spick = Spickzettel dazu, /slim verkauft = Verkaeufe im Auktionshaus, /slim scan = Preise scannen, /slim reset = Positionen zuruecksetzen
+--   /slim = Fenster, /slim test = Testmodus, /slim spick = Spickzettel dazu,
+--   /slim verkauft, scan, favoriten = weiter an das Addon SlimAuction, /slim reset = Positionen zuruecksetzen
 
 local ADDON, ns = ...
 local S = ns.state
@@ -19,8 +20,6 @@ local CreateUnitFrame, EndModes, HideBlizzard, SetTestMode, Update = ns.CreateUn
 local SetupClickCast, ToggleClickDebug = ns.SetupClickCast, ns.ToggleClickDebug -- ClickCast.lua
 local SetupClickSheet, ToggleClickSheet = ns.SetupClickSheet, ns.ToggleClickSheet -- ClickSheet.lua
 local SetupHealMark = ns.SetupHealMark -- HealMark.lua
-local StartScan = ns.StartScan -- AuctionScan.lua
-local ToggleSales = ns.ToggleSales -- Auction.lua
 local BuildPanel, RefreshPanel, TogglePanel = ns.BuildPanel, ns.RefreshPanel, ns.TogglePanel -- Config.lua
 
 -- Einstellungen laden: gespeicherte Werte in die feste DB-Tabelle (siehe Core.lua), fehlende
@@ -123,10 +122,13 @@ SlashCmdList["SLIMFRAMES"] = function(msg)
     elseif msg == "spick" then
         ToggleClickSheet()
         RefreshPanel() -- Haken "Spickzettel Freund/Feind" im Fenster
-    elseif msg == "verkauft" then
-        ToggleSales()
-    elseif msg == "scan" then
-        StartScan()
+    elseif msg == "verkauft" or msg == "scan" or msg == "favoriten" then
+        -- Auktionshaus: eigenes Addon SlimAuction
+        if SlashCmdList["SLIMAUCTION"] then
+            SlashCmdList["SLIMAUCTION"](msg)
+        else
+            print("|cffffd200SlimFrames:|r Dafuer muss das Addon SlimAuction aktiv sein.")
+        end
     elseif msg == "clickdebug" then
         ToggleClickDebug()
     elseif msg == "test" then
